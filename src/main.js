@@ -1,4 +1,4 @@
-// REPOSSESSION '98 — étapes 3 et 4 : l'appartement 402 et le tampon SAISI.
+// REPOSSESSION '98 — nuit 1 : couloir, appartement 402, tampon SAISI, Henri, dictaphone, faille et bilan.
 import * as THREE from 'three';
 import { createPost, settings, ps1Material } from './ps1.js';
 import { buildTextures } from './textures.js';
@@ -8,6 +8,11 @@ import { buildApartment, OX, OZ } from './apartment.js';
 import { createPlayer } from './player.js';
 import { createAudio } from './audio.js';
 import { createViewmodel } from './viewmodel.js';
+import { createDictaphone } from './dictaphone.js';
+import { createDialogue } from './dialogue.js';
+import { buildHenri, buildPapers } from './npc.js';
+import { showReport } from './report.js';
+import { HENRI, PAPERS, LOOPHOLE, ELEVATOR } from './story.js';
 import { STAGE, QUOTA_402 } from './config.js';
 
 THREE.ColorManagement.enabled = false; // les couleurs hex des bibles sont utilisées telles quelles
@@ -26,13 +31,16 @@ const T = buildTextures();
 const A = buildAptTextures();
 const corridor = buildCorridor(scene, T);
 const apt = buildApartment(scene, T, A);
+const henri = STAGE >= 5 ? buildHenri(apt, scene) : null;
+const papers = STAGE >= 5 ? buildPapers(apt, scene) : null;
 const world = {
   colliders: [...corridor.colliders, ...apt.colliders],
-  update(dt) { corridor.update(dt); apt.update(dt); },
+  update(dt) { corridor.update(dt); apt.update(dt); if (henri) henri.update(dt); },
 };
 const player = createPlayer(camera, world);
 const post = createPost(renderer, RES_W, RES_H);
 const vm = STAGE >= 4 ? createViewmodel() : null;
+const dicta = STAGE >= 5 && vm ? createDictaphone(vm.scene) : null;
 
 // ---------- Mise à l'échelle (image et interface) ----------
 const ui = document.getElementById('ui');
@@ -49,13 +57,23 @@ addEventListener('resize', fit); fit();
 const $ = (id) => document.getElementById(id);
 const hud = $('hud'), reticle = $('reticle'), label = $('label'), labelSpan = label.querySelector('span');
 const quotaBox = $('quota'), quotaTxt = quotaBox.querySelector('.txt'), bar = quotaBox.querySelector('.bar');
-const deltaEl = $('delta'), doneEl = $('done');
+const deltaEl = $('delta'), doneEl = $('done'), sub = $('sub'), subSpan = sub.querySelector('span');
+const dictaBtn = $('dictaBtn'), fade = $('fade');
 for (let i = 0; i < 10; i++) bar.appendChild(document.createElement('i'));
 const fmt = (n) => Math.round(n).toLocaleString('fr-FR').replace(/\u202f|\u00a0/g, ' ');
 
+// État de la nuit
+const night = {
+  cancelled: false,     // vice de forme enregistré
+  seizedBeforeCancel: 0,
+  greeted: false,
+  saidReactive: new Set(),
+  ended: false,
+};
 const quota = { value: 0, shown: 0, done: false };
 function drawQuota() {
-  quotaTxt.textContent = `QUOTA : ${fmt(quota.shown)} € / ${fmt(QUOTA_402)} €`;
+  if (night.cancelled) quotaTxt.textContent = `SAISIE ANNULÉE (${fmt(quota.value)} € / ${fmt(QUOTA_402)} €)`;
+  else quotaTxt.textContent = `QUOTA : ${fmt(quota.shown)} € / ${fmt(QUOTA_402)} €`;
   const filled = Math.min(10, Math.floor((quota.shown / QUOTA_402) * 10));
   [...bar.children].forEach((el, i) => el.classList.toggle('f', i < filled));
 }
@@ -69,6 +87,7 @@ function start() {
   hud.classList.toggle('hidden', !showFps);
   reticle.classList.remove('hidden');
   if (STAGE >= 4) { quotaBox.style.display = 'block'; drawQuota(); }
+  if (dicta) dictaBtn.style.display = 'block';
   try {
     audio = createAudio(); audio.resume();
     player.onStep((foot) => audio.step(foot));
@@ -76,49 +95,79 @@ function start() {
   } catch (e) { console.warn('Audio indisponible', e); }
 }
 
+// ---------- Dialogue ----------
+const dlg = createDialogue(ui, {
+  voice: (v, ch) => audio && audio.voice(v, ch),
+  paper: () => audio && audio.paper(),
+  ui: () => audio && audio.ui(),
+});
+dlg.onSpeak((on) => henri && henri.talk(on));
+let report = null;
+
+// ---------- Entrées ----------
 let showFps = true, scan = settings.scanlines;
 addEventListener('keydown', (e) => {
+  if (e.code === 'Tab') e.preventDefault();
   if (!started) { start(); return; }
+  if (report) { report.key(e.code); return; }
+  if (dlg.open) { if (!e.repeat) dlg.key(e.code); e.preventDefault(); return; }
   if (e.code === 'KeyP') { showFps = !showFps; hud.classList.toggle('hidden', !showFps); }
   if (e.code === 'KeyC') { scan = !scan; post.setScanlines(scan); }
+  if (e.code === 'Tab' && !e.repeat) toggleDicta();
   if ((e.code === 'Space' || e.code === 'Enter' || e.code === 'NumpadEnter') && !e.repeat) { e.preventDefault(); act(); }
 });
 addEventListener('pointerdown', (e) => {
   if (!started) { start(); return; }
+  if (report) { report.tap(); return; }
+  if (dlg.open) { dlg.tap(e.target); return; }
   e.preventDefault(); act(); // clic souris / trackpad ou toucher de l'écran
 });
+dictaBtn.addEventListener('pointerdown', (e) => { e.stopPropagation(); if (started && !dlg.open && !report) toggleDicta(); });
+
+function toggleDicta() {
+  if (!dicta || (vm && vm.busy)) return;
+  dicta.toggle();
+  dictaBtn.classList.toggle('on', dicta.on);
+  if (audio) audio.dictaClick();
+  target = null; refreshLabel();
+}
 
 // ---------- Visée verticale assistée ----------
 // Les contrôles sont au clavier (pas de vue haut/bas) : on balaie quelques angles vers le bas et vers le haut,
-// et si un objet saisissable est devant, la caméra s'incline doucement vers lui.
-const PITCHES = [0, 0.05, 0.1, 0.15];
-for (let p = -0.05; p >= -0.9; p -= 0.05) PITCHES.splice(PITCHES.length - 3, 0, +p.toFixed(2));
-// R / F : regarder en haut / en bas à la main (désactive l'assistance jusqu'au prochain pas)
+// et si une cible est devant, la caméra s'incline doucement vers elle. R / F : visée manuelle.
+const PITCHES = [0];
+for (let p = -0.05; p >= -0.9; p -= 0.05) PITCHES.push(+p.toFixed(2));
+PITCHES.push(0.05, 0.1, 0.15);
 const look = { up: false, down: false, manual: false };
 addEventListener('keydown', (e) => { if (e.code === 'KeyR') look.up = true; if (e.code === 'KeyF') look.down = true; });
 addEventListener('keyup', (e) => { if (e.code === 'KeyR') look.up = false; if (e.code === 'KeyF') look.down = false; });
 const REST_PITCH = -0.06;
-let pitch = REST_PITCH, wantPitch = REST_PITCH;
+let pitch = REST_PITCH;
 const sweepRay = new THREE.Raycaster(); sweepRay.far = REACH + 0.3;
 const eye = new THREE.Vector3(), dir = new THREE.Vector3();
+const dictaOn = () => !!(dicta && dicta.on);
+
 function aimList() {
-  const list = [...apt.occluders, ...corridor.occluders, ...apt.items.filter((i) => !i.gone).map((i) => i.hitbox)];
+  const list = [...apt.occluders, ...corridor.occluders];
+  // tampon : les objets ; dictaphone : Henri et les papiers (les objets ne sont plus visés)
+  if (!dictaOn()) list.push(...apt.items.filter((i) => !i.gone).map((i) => i.hitbox));
   if (!corridor.door402.isOpen()) list.push(corridor.door402.hit);
+  if (STAGE >= 6) list.push(corridor.elevHit);
+  if (henri) list.push(henri.hit);
+  if (papers) list.push(papers.hit);
   return list;
 }
-let sweepHit = null; // objet trouvé par le balayage (sert de cible tant que la visée n'est pas manuelle)
-function sweepPitch() {
-  const list = aimList(), yaw = player.yaw;
+let sweepHit = null;
+function sweepPitch(list) {
+  const yaw = player.yaw;
   eye.copy(camera.position);
   let best = null;
   for (const p of PITCHES) {
     dir.set(-Math.sin(yaw) * Math.cos(p), Math.sin(p), -Math.cos(yaw) * Math.cos(p));
     sweepRay.set(eye, dir);
     const h = sweepRay.intersectObjects(list, false)[0];
-    if (h && h.distance <= REACH && (h.object.userData.item || h.object.userData.door)) {
-      // on garde la cible déjà visée si elle est toujours là (pas de sautillement)
-      const same = target && target.item && h.object.userData.item === target.item;
-      if (same) { sweepHit = h.object; return p; }
+    if (h && h.distance <= REACH && h.object.userData.kind) {
+      if (target && target.obj === h.object) { sweepHit = h.object; return p; } // pas de sautillement
       if (best === null) best = { p, o: h.object };
     }
   }
@@ -129,50 +178,150 @@ function sweepPitch() {
 // ---------- Visée ----------
 const ray = new THREE.Raycaster(); ray.far = 6;
 const center = new THREE.Vector2(0, 0);
-let target = null; // { kind: 'door' | 'item', item? }
-function updateAim() {
-  const list = aimList();
+let target = null; // { kind, obj, item? }
+function updateAim(list) {
   let hit;
   if (!look.manual) hit = sweepHit ? { object: sweepHit, distance: 0 } : null;
   else { ray.setFromCamera(center, camera); hit = ray.intersectObjects(list, false)[0]; }
   let next = null;
-  if (hit && hit.distance <= REACH) {
-    if (hit.object.userData.item) next = { kind: 'item', item: hit.object.userData.item };
-    else if (hit.object.userData.door) next = { kind: 'door' };
+  if (hit && hit.distance <= REACH && hit.object.userData.kind) {
+    next = { kind: hit.object.userData.kind, obj: hit.object, item: hit.object.userData.item };
   }
-  const changed = (next?.item || next?.kind) !== (target?.item || target?.kind);
+  const changed = next?.obj !== target?.obj;
   target = next;
-  if (changed) {
-    reticle.classList.toggle('on', !!target);
-    if (target && audio) audio.aim();
-    if (!target) label.style.display = 'none';
-    else {
-      label.style.display = 'block';
-      if (target.kind === 'door') labelSpan.innerHTML = `${corridor.door402.label}\n<span class="hint">${corridor.door402.hint}</span>`;
-      else {
-        const it = target.item;
-        labelSpan.textContent = STAGE >= 4 ? `${it.name}\nESTIMATION : ${fmt(it.eur)} €` : `${it.name}\nESTIMATION : ${fmt(it.frf)} F`;
-      }
-    }
+  if (changed) { if (target && audio) audio.aim(); refreshLabel(); }
+}
+function refreshLabel() {
+  reticle.classList.toggle('on', !!target);
+  reticle.classList.toggle('dicta', dictaOn()); label.classList.toggle('dicta', dictaOn());
+  if (!target) { label.style.display = 'none'; return; }
+  label.style.display = 'block';
+  const hint = (s) => `\n<span class="hint">${s}</span>`;
+  const k = target.kind;
+  if (k === 'door') labelSpan.innerHTML = corridor.door402.label + hint(corridor.door402.hint);
+  else if (k === 'elevator') labelSpan.innerHTML = ELEVATOR.label + hint('[ESPACE] TERMINER LA NUIT');
+  else if (k === 'henri') labelSpan.innerHTML = 'Henri Delmas' + hint(dictaOn() ? '[ESPACE] INTERROGER' : '[TAB] SORTIR LE DICTAPHONE');
+  else if (k === 'papers') labelSpan.innerHTML = 'Pile de papiers' + hint(dictaOn() ? '[ESPACE] INSPECTER' : '[TAB] SORTIR LE DICTAPHONE');
+  else {
+    const it = target.item;
+    if (night.cancelled) labelSpan.innerHTML = it.name + hint('MANDAT ANNULÉ');
+    else labelSpan.textContent = STAGE >= 4 ? `${it.name}\nESTIMATION : ${fmt(it.eur)} €` : `${it.name}\nESTIMATION : ${fmt(it.frf)} F`;
   }
 }
 
 // ---------- Action ----------
 let hitstop = 0, fovPunch = 0;
 function act() {
-  if (target?.kind === 'door') {
-    if (corridor.door402.open() && audio) audio.creak();
-    return;
+  if (night.ended) return;
+  const k = target?.kind;
+  if (k === 'door') { if (corridor.door402.open() && audio) audio.creak(); return; }
+  if (k === 'elevator') { endNightPrompt(); return; }
+  if (dictaOn()) {
+    if (k === 'henri') talkHenri();
+    else if (k === 'papers') inspectPapers();
+    return; // le dictaphone levé ne tamponne pas
   }
   if (STAGE < 4 || !vm || vm.busy) return; // étape 3 : on regarde, on ne touche pas
-  const victim = target?.kind === 'item' ? target.item : null;
+  if (k === 'henri' || k === 'papers') return;
+  const victim = k === 'item' ? target.item : null;
   vm.strike(() => {
-    if (victim && !victim.gone) seize(victim);
-    else if (audio) audio.thudEmpty();
+    if (victim && !victim.gone && !night.cancelled) seize(victim);
+    else if (audio) audio.thudEmpty(); // à vide, ou mandat annulé : le tampon ne mord plus
   });
 }
 
-// ---------- Saisie (bible étape 4 §2) ----------
+// ---------- Henri (étape 5) ----------
+async function talkHenri() {
+  if (dlg.open) return;
+  if (!night.greeted) { night.greeted = true; await dlg.say(HENRI.name, HENRI.greeting); }
+  for (const it of apt.items) {
+    const line = HENRI.reactive[it.id];
+    if (it.gone && line && !night.saidReactive.has(it.id)) { night.saidReactive.add(it.id); await dlg.say(HENRI.name, line); }
+  }
+  for (;;) {
+    const i = await dlg.menu('', HENRI.menu, HENRI.name);
+    if (i === 3) break;
+    for (const line of HENRI.answers[i]) await dlg.say(HENRI.name, line);
+  }
+  dlg.close();
+}
+
+async function inspectPapers() {
+  if (dlg.open) return;
+  outer: for (;;) {
+    const i = await dlg.menu('', PAPERS.menu, 'PILE DE PAPIERS');
+    if (i === 3) break;
+    const doc = PAPERS.docs[i];
+    await dlg.say(doc.title, doc.text, 'paper');
+    if (i === 0 && STAGE >= 6 && !night.cancelled) {
+      const j = await dlg.menu('', [LOOPHOLE.action, '[ RETOUR ]'], doc.title);
+      if (j !== 0) continue;
+      for (;;) {
+        const c = await dlg.menu(LOOPHOLE.question, [...LOOPHOLE.choices.map((x) => x.label), '[ RETOUR ]'], 'DICTAPHONE');
+        if (c === 3) break;
+        const ch = LOOPHOLE.choices[c];
+        if (!ch.ok) { await dlg.say('DICTAPHONE', ch.feedback, 'system'); continue; }
+        await validateLoophole(ch.feedback);
+        break outer;
+      }
+    }
+  }
+  dlg.close();
+}
+
+async function validateLoophole(feedback) {
+  night.cancelled = true;
+  night.seizedBeforeCancel = apt.items.filter((i) => i.gone).length;
+  if (audio) audio.recBip();
+  if (dicta) dicta.holdLed(1);
+  quotaBox.classList.add('cancelled'); doneEl.style.display = 'none';
+  quota.shown = quota.value; drawQuota();
+  refreshLabel();
+  await dlg.say('DICTAPHONE', feedback, 'system');
+  await dlg.say('DICTAPHONE', LOOPHOLE.confirm, 'system');
+  await dlg.say(HENRI.name, HENRI.final);
+}
+
+// Henri entend la géométrie disparaître, depuis la chambre (sous-titre, sans ouvrir de dialogue)
+let subT = 0;
+function distantLine(text) {
+  subSpan.innerHTML = `<b>${HENRI.name} (chambre) :</b> ${text}`;
+  sub.style.display = 'block'; subT = 5;
+  if (audio) {
+    audio.setVoiceVol(0.05);
+    [...text].forEach((ch, i) => i % 2 === 0 && /[a-zà-ÿ]/i.test(ch) && setTimeout(() => audio.voice('henri', ch), i * 36));
+    setTimeout(() => audio.setVoiceVol(0.13), text.length * 36 + 100);
+  }
+}
+
+// ---------- Fin de nuit (étape 6) ----------
+async function endNightPrompt() {
+  if (dlg.open) return;
+  const i = await dlg.menu(ELEVATOR.confirm, ['OUI', 'NON'], 'ASCENSEUR');
+  dlg.close();
+  if (i !== 0) return;
+  night.ended = true;
+  fade.style.opacity = '1';
+  if (audio) { audio.elevator(); audio.setHum(0); audio.setFridge(0); audio.setTv(0); audio.setHiss(0); }
+  const seized = apt.items.filter((x) => x.gone);
+  const data = {
+    count: seized.length, names: seized.map((x) => x.name), value: quota.value, cancelled: night.cancelled,
+    verdict: night.cancelled ? (night.seizedBeforeCancel > 0 ? 'irregular' : 'warning') : (quota.value >= QUOTA_402 ? 'validated' : 'short'),
+  };
+  saveMeta(data);
+  setTimeout(() => { report = showReport(data, audio, () => location.reload()); }, 1300);
+}
+
+// Mémoire d'une partie à l'autre (servira à l'étape 9) : on garde l'historique des nuits.
+function saveMeta(data) {
+  try {
+    const meta = JSON.parse(localStorage.getItem('repo98-meta') || '{"nights":[]}');
+    meta.nights.push({ at: Date.now(), verdict: data.verdict, seized: apt.items.filter((x) => x.gone).map((x) => x.id), value: data.value, cancelled: data.cancelled });
+    localStorage.setItem('repo98-meta', JSON.stringify(meta));
+  } catch (e) { /* stockage indisponible : la nuit reste jouable */ }
+}
+
+// ---------- Saisie (étape 4) ----------
 const effects = [];
 const stampMat = () => { const m = ps1Material(A.stamp, { emissive: 1, zone: 99 }); m.depthTest = false; m.transparent = true; return m; };
 
@@ -184,16 +333,13 @@ function seize(it) {
   if (it.collider) it.collider.off = true;
   apt.lightOff(it.id);
 
-  // marque "SAISI" baveuse à l'emplacement de l'objet (240 ms, dissolution tramée)
   const c = it.bounds.getCenter(new THREE.Vector3());
   const mark = new THREE.Mesh(new THREE.PlaneGeometry(0.42, 0.21), stampMat());
   mark.position.copy(c); mark.renderOrder = 10; scene.add(mark);
 
   const mats = [];
   it.group.traverse((o) => { if (o.material) [].concat(o.material).forEach((m) => mats.push(m)); });
-  // trace fantôme : rectangle plus propre là où reposait l'objet
   const sz = it.bounds.getSize(new THREE.Vector3());
-  const room = it.room;
   const dm = ps1Material(A.dust, { zone: 1, ambient: mats[0]?.uniforms.uAmbient.value.getHex(), ao: 0 });
   const decal = new THREE.Mesh(new THREE.PlaneGeometry(1, 1), dm);
   if (it.wall) { decal.scale.set(sz.x * 0.85, sz.y * 0.85, 1); decal.position.set(c.x, c.y, it.bounds.min.z + 0.004); }
@@ -203,18 +349,17 @@ function seize(it) {
 
   effects.push({ t: 0, it, mark, mats, decal, baseX: it.group.position.x });
 
-  // Le téléviseur posé sur le magnétoscope retombe si l'on saisit le magnétoscope
-  if (it.id === 'obj_02_vcr') {
+  if (it.id === 'obj_02_vcr') { // la télé posée dessus retombe
     const tv = apt.items.find((i) => i.id === 'obj_01_tv');
     if (tv && !tv.gone) { tv.group.position.y -= 0.08; tv.hitbox.position.y -= 0.08; tv.bounds.translate(new THREE.Vector3(0, -0.08, 0)); }
     else if (tv?.decal) tv.decal.position.y -= 0.08;
   }
 
-  // Quota
   quota.value += it.eur;
   deltaEl.textContent = `+${fmt(it.eur)} €`;
   deltaEl.classList.remove('show'); void deltaEl.offsetWidth; deltaEl.classList.add('show');
-  updateAim();
+
+  if (henri && HENRI.distant[it.id]) setTimeout(() => distantLine(HENRI.distant[it.id]), 700);
 }
 
 function updateEffects(dt) {
@@ -223,10 +368,10 @@ function updateEffects(dt) {
     const g = e.it.group;
     if (e.t < 180) {
       const k = e.t / 180, ease = k * k;
-      g.scale.y = Math.max(0.001, 1 - ease);                  // effondrement vertical
-      g.scale.x = 1 + 0.35 * Math.sin(k * Math.PI);           // déchirement façon ligne de fax
+      g.scale.y = Math.max(0.001, 1 - ease);
+      g.scale.x = 1 + 0.35 * Math.sin(k * Math.PI);
       g.position.x = e.baseX + (Math.random() - 0.5) * 0.03 * (1 - k);
-      const frame = Math.floor(e.t / 33);                     // 1 bit blanc / rouge sur 2 images PS1
+      const frame = Math.floor(e.t / 33);
       for (const m of e.mats) {
         m.uniforms.uFlashOn.value = frame < 2 ? 1 : 0;
         m.uniforms.uFlash.value.setHex(frame % 2 ? 0xffffff : 0xd92b2b);
@@ -236,17 +381,16 @@ function updateEffects(dt) {
       e.it.hitbox.removeFromParent();
       e.decal.visible = true;
     }
-    e.mark.quaternion.copy(camera.quaternion); // panneau toujours face à l'écran
+    e.mark.quaternion.copy(camera.quaternion);
     e.mark.material.uniforms.uDissolve.value = Math.max(0, (e.t - 90) / 150);
     if (e.t >= 240) { e.mark.removeFromParent(); if (!e.it.group.parent) effects.splice(i, 1); }
   }
-  // Compteur qui défile jusqu'au nouveau total
   if (quota.shown !== quota.value) {
     quota.shown = Math.min(quota.value, quota.shown + Math.max(1, (quota.value - quota.shown) * dt * 10));
     if (quota.value - quota.shown < 0.5) quota.shown = quota.value;
     drawQuota();
   }
-  if (!quota.done && quota.shown >= QUOTA_402) {
+  if (!quota.done && !night.cancelled && quota.shown >= QUOTA_402) {
     quota.done = true; quotaBox.classList.add('done'); doneEl.style.display = 'block';
     if (audio) audio.validated();
   }
@@ -259,22 +403,25 @@ function loop(now) {
   const rdt = Math.min(0.05, (now - lastT) / 1000); lastT = now; elapsed += rdt;
   let dt = rdt;
   if (hitstop > 0) { hitstop -= rdt; dt = 0; }
+  const frozen = dlg.open || night.ended; // pendant un dialogue, on ne bouge plus
 
   if (started) {
+    const list = aimList();
     if (look.up || look.down) {
       look.manual = true;
       pitch = Math.max(-1.0, Math.min(0.5, pitch + ((look.up ? 1 : 0) - (look.down ? 1 : 0)) * 1.4 * dt));
     } else if (look.manual && (player.state.speed > 0.2 || Math.abs(player.state.turn) > 0.3)) look.manual = false;
-    if (dt > 0 && !look.manual) { wantPitch = sweepPitch(); pitch += (wantPitch - pitch) * Math.min(1, dt * 9); }
+    if (dt > 0 && !look.manual && !frozen) { const want = sweepPitch(list); pitch += (want - pitch) * Math.min(1, dt * 9); }
     player.setPitch(pitch);
-    player.update(dt);
-  }
-  else { camera.position.set(0, 1.56, 1.3); camera.rotation.set(0, Math.PI, 0); }
+    player.update(frozen ? 0 : dt);
+    if (!frozen) updateAim(list);
+  } else { camera.position.set(0, 1.56, 1.3); camera.rotation.set(0, Math.PI, 0); }
   world.update(dt);
-  if (started) updateAim();
   updateEffects(dt);
+  dlg.update(rdt);
+  document.body.classList.toggle('talking', dlg.open);
+  if (subT > 0) { subT -= rdt; if (subT <= 0) sub.style.display = 'none'; }
 
-  // à-coup de FOV au moment de l'impact, retour en 110 ms
   if (fovPunch !== 0) {
     fovPunch += (0 - fovPunch) * Math.min(1, dt * 1000 / 110 * 2.2);
     if (Math.abs(fovPunch) < 0.02) fovPunch = 0;
@@ -282,11 +429,13 @@ function loop(now) {
   }
 
   if (vm) {
-    vm.setAmbient(inApt() ? 0x7a6c60 : 0x76887a); // main pâle, verdâtre sous les néons
-    vm.update(rdt, target?.kind === 'item', player.state, hitstop > 0);
+    const amb = inApt() ? 0x7a6c60 : 0x76887a; // main pâle, verdâtre sous les néons
+    vm.setAmbient(amb);
+    vm.update(rdt, target?.kind === 'item' && !dictaOn() && !night.cancelled, player.state, hitstop > 0);
+    if (dicta) { dicta.setAmbient(amb); dicta.update(rdt, dlg.open, player.state); }
   }
 
-  if (audio) {
+  if (audio && !night.ended) {
     let best = 99;
     for (const n of corridor.neons) if (n.mode !== 'dead') best = Math.min(best, Math.hypot(n.z - player.position.y, player.position.x) / (n.level > 0.5 ? 1 : 2));
     audio.setHum(Math.max(0, 1 - best / 4));
@@ -295,9 +444,10 @@ function loop(now) {
     const tv = apt.items.find((i) => i.id === 'obj_01_tv');
     const tvD = Math.hypot(player.position.x - (5.25 + OX), player.position.y - (-0.2 + OZ));
     audio.setTv(corridor.door402.isOpen() && tv && !tv.gone ? Math.max(0, 1 - tvD / 5) : 0);
+    audio.setHiss(dictaOn() ? 1 : 0);
   }
 
-  post.render(scene, camera, elapsed, vm && started ? vm : null);
+  post.render(scene, camera, elapsed, vm && started && !night.ended ? vm : null);
 
   frames++; fpsT += rdt;
   if (fpsT >= 0.5) { hud.textContent = Math.round(frames / fpsT) + ' fps'; frames = 0; fpsT = 0; }
@@ -306,4 +456,4 @@ function loop(now) {
 requestAnimationFrame(loop);
 
 // Accès pour les tests automatiques
-window.__game = { scene, camera, player, corridor, apt, quota, act, vm, get target() { return target; } };
+window.__game = { scene, camera, player, corridor, apt, quota, night, act, vm, dicta, dlg, toggleDicta, get target() { return target; }, get report() { return report; } };

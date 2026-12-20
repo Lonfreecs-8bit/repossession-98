@@ -216,7 +216,7 @@ export function buildApartment(scene, T, A) {
     cyl(g, 0.2, 0.05, 0.08, A.metalBlack, r, 0, 1.73, 0);
   }, { collider: [0.15, 0.15] });
   // Radio K7 sur la table basse
-  place('obj_07_radio', 'living', 4.4, 0.4, -0.3, BX, (g, r) => {
+  place('obj_07_radio', 'living', 4.5, 0.4, -0.25, BX, (g, r) => {
     parts(g, 0.42, 0.2, 0.12, { front: A.radio, side: A.black }, r, 0, 0, 0);
     parts(g, 0.3, 0.02, 0.02, A.metalBlack, r, 0, 0.24, 0);
     parts(g, 0.02, 0.04, 0.02, A.metalBlack, r, -0.14, 0.2, 0); parts(g, 0.02, 0.04, 0.02, A.metalBlack, r, 0.14, 0.2, 0);
@@ -253,7 +253,7 @@ export function buildApartment(scene, T, A) {
     if (it.id === 'obj_01_tv') bb.min.y = it.bounds.min.y + 0.01; // la télé ne doit pas masquer le magnétoscope dessous
     const s = bb.getSize(new THREE.Vector3()), c = bb.getCenter(new THREE.Vector3());
     const hb = new THREE.Mesh(new THREE.BoxGeometry(s.x, s.y, s.z), hitMat);
-    hb.position.copy(c); hb.userData.item = it; scene.add(hb);
+    hb.position.copy(c); hb.userData.item = it; hb.userData.kind = 'item'; scene.add(hb);
     it.hitbox = hb; hitboxes.push(hb);
     if (it.extra.collider) {
       const [rx, rz] = it.extra.collider, wx = it.base.x + OX, wz = it.base.z + OZ;
@@ -291,5 +291,5 @@ export function buildApartment(scene, T, A) {
   // Éteint la lumière portée par un objet saisi (TV, lampe de chevet, réveil)
   function lightOff(itemId) { for (const l of lights) if (l.item === itemId) l.on = false; }
 
-  return { root, items, hitboxes, occluders, colliders, update, lightOff, tvScreenRef: () => tvScreen };
+  return { root, items, hitboxes, occluders, colliders, update, lightOff, mat, L, tvScreenRef: () => tvScreen };
 }

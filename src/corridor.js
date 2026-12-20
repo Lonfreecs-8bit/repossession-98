@@ -87,6 +87,10 @@ export function buildCorridor(scene, T) {
   const endA = quad(W, H, 4, 4, T.concrete, 2, 2.5); endA.position.set(0, H / 2, 0); scene.add(endA);
   const elev = quad(1.85, 1.85, 4, 4, T.elevator); elev.position.set(0, 0.925, 0.005); scene.add(elev);
 
+  // Zone de visée de l'ascenseur (fin de nuit, étape 6)
+  const elevHit = new THREE.Mesh(new THREE.BoxGeometry(1.2, 1.85, 0.12), new THREE.MeshBasicMaterial({ visible: false }));
+  elevHit.position.set(0, 0.925, 0.06); elevHit.userData.kind = 'elevator'; scene.add(elevHit);
+
   // Fond côté escalier (z = 28) : porte coupe-feu + panneau SORTIE
   const endB = quad(W, H, 4, 4, T.concrete, 2, 2.5); endB.rotation.y = Math.PI; endB.position.set(0, H / 2, L); scene.add(endB);
   const fire = quad(1.0, 2.05, 2, 4, T.fireDoor); fire.rotation.y = Math.PI; fire.position.set(0, 1.025, L - 0.005); scene.add(fire);
@@ -209,7 +213,7 @@ export function buildCorridor(scene, T) {
   }
 
   return {
-    colliders, neons, door402, occluders,
+    colliders, neons, door402, occluders, elevHit,
     update(dt) { update(dt); door402.update(dt); },
     onFlicker(fn) { flickerEvent = fn; },
   };
@@ -228,7 +232,7 @@ function buildDoor402(scene, T, d, colliders) {
   colliders.push(blocker);
   // zone de visée (raycast) : boîte invisible un peu plus grande que la porte
   const hit = new THREE.Mesh(new THREE.BoxGeometry(0.12, 2.05, 0.95), new THREE.MeshBasicMaterial({ visible: false }));
-  hit.position.set(HW - 0.03, 1.025, d.z); scene.add(hit); hit.userData.door = true;
+  hit.position.set(HW - 0.03, 1.025, d.z); scene.add(hit); hit.userData.door = true; hit.userData.kind = 'door';
   let t = -1; // -1 = fermée
   return {
     hit, panel, isOpen: () => t >= 0,

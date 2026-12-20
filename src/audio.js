@@ -117,5 +117,50 @@ export function createAudio() {
     tone(t + 0.3, 880, 880, 0.25, 0.08, 'square'); tone(t + 0.42, 1320, 1320, 0.35, 0.07, 'square');
   }
 
-  return { ctx, step, crackle, setHum, setFridge, setTv, creak, aim, thudEmpty, seize, validated, resume: () => ctx.resume() };
+  // ---------- Étapes 5 et 6 ----------
+  // Souffle de bande du dictaphone (discret, seulement quand il est levé)
+  const hiss = ctx.createBufferSource(); hiss.buffer = white; hiss.loop = true;
+  const hissF = ctx.createBiquadFilter(); hissF.type = 'highpass'; hissF.frequency.value = 5000;
+  const hissG = ctx.createGain(); hissG.gain.value = 0;
+  hiss.connect(hissF).connect(hissG).connect(master); hiss.start();
+  function setHiss(l) { hissG.gain.setTargetAtTime(l * 0.018, ctx.currentTime, 0.08); }
+
+  function dictaClick() { const t = ctx.currentTime; noiseBurst(t, 0.02, 'bandpass', 2600, 3, 0.5); tone(t, 900, 500, 0.02, 0.12, 'square'); }
+  // Voix d'Henri : blip de bande magnétique usée, ~145 Hz, légèrement pleurante
+  function voice(kind, ch) {
+    const t = ctx.currentTime;
+    if (kind === 'paper') { if (Math.random() < 0.35) noiseBurst(t, 0.03, 'bandpass', 3000 + Math.random() * 2000, 2, 0.08); return; }
+    if (kind === 'system') { tone(t, 980, 980, 0.03, 0.04, 'square'); return; }
+    const vowel = /[aeiouyàâéèêëîïôûù]/i.test(ch);
+    const f = 145 * (vowel ? 1.12 : 1) * (0.97 + Math.random() * 0.06);
+    const o = ctx.createOscillator(); o.type = 'square'; o.frequency.setValueAtTime(f, t);
+    o.frequency.linearRampToValueAtTime(f * 0.96, t + 0.05);
+    const lp = ctx.createBiquadFilter(); lp.type = 'lowpass'; lp.frequency.value = 820;
+    const g = ctx.createGain(); g.gain.setValueAtTime(0, t); g.gain.linearRampToValueAtTime(voiceVol, t + 0.006); g.gain.exponentialRampToValueAtTime(0.001, t + 0.06);
+    o.connect(lp).connect(g).connect(master); o.start(t); o.stop(t + 0.07);
+  }
+  let voiceVol = 0.13;
+  function setVoiceVol(v) { voiceVol = v; }
+  function paper() { const t = ctx.currentTime; for (let k = 0; k < 4; k++) noiseBurst(t + k * 0.045, 0.05, 'bandpass', 2500 + Math.random() * 2500, 1.5, 0.2); }
+  function ui() { tone(ctx.currentTime, 1400, 1400, 0.025, 0.05, 'square'); }
+  function recBip() { const t = ctx.currentTime; tone(t, 1000, 1000, 0.14, 0.12, 'sine'); tone(t + 0.16, 1500, 1500, 0.2, 0.1, 'sine'); }
+  // Portes métalliques lourdes de l'ascenseur
+  function elevator() {
+    const t = ctx.currentTime;
+    noiseBurst(t, 0.9, 'bandpass', 600, 2, 0.25, 250);
+    tone(t + 0.85, 70, 35, 0.35, 0.7); noiseBurst(t + 0.85, 0.3, 'lowpass', 500, 1, 0.6);
+  }
+  // Imprimante matricielle 9 aiguilles : rafale de petits impacts
+  function printer(chars) {
+    const t = ctx.currentTime, n = Math.min(60, 8 + chars);
+    for (let k = 0; k < n; k++) noiseBurst(t + k * 0.009, 0.006, 'bandpass', 2200 + (k % 3) * 400, 4, 0.22);
+    tone(t + n * 0.009, 180, 120, 0.05, 0.1, 'square'); // retour du chariot
+  }
+  function stampReport() { tone(ctx.currentTime, 110, 42, 0.05, 0.6); noiseBurst(ctx.currentTime, 0.05, 'lowpass', 400, 1, 0.5); }
+
+  return {
+    ctx, step, crackle, setHum, setFridge, setTv, creak, aim, thudEmpty, seize, validated,
+    setHiss, dictaClick, voice, setVoiceVol, paper, ui, recBip, elevator, printer, stampReport,
+    resume: () => ctx.resume(),
+  };
 }
