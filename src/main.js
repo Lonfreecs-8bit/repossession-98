@@ -13,7 +13,8 @@ import { createAudio } from './audio.js';
 import { createViewmodel } from './viewmodel.js';
 import { createDictaphone } from './dictaphone.js';
 import { createDialogue } from './dialogue.js';
-import { buildHenri, buildPapers } from './npc.js';
+import { buildPapers } from './npc.js';
+import { buildHenri } from './henri.js';
 import { showReport } from './report.js';
 import { HENRI, PAPERS, LOOPHOLE, ELEVATOR } from './story.js';
 import { STAGE, QUOTA_402 } from './config.js';
@@ -353,21 +354,14 @@ function seize(it) {
 
   const mats = [];
   it.group.traverse((o) => { if (o.material) [].concat(o.material).forEach((m) => mats.push(m)); });
-  const sz = it.bounds.getSize(new THREE.Vector3());
-  const dm = ps1Material(A.dust, { zone: 1, ambient: mats[0]?.uniforms.uAmbient.value.getHex(), ao: 0 });
-  const decal = new THREE.Mesh(new THREE.PlaneGeometry(1, 1), dm);
-  if (it.wall) { decal.scale.set(sz.x * 0.85, sz.y * 0.85, 1); decal.position.set(c.x, c.y, it.bounds.min.z + 0.004); }
-  else { decal.rotation.x = -Math.PI / 2; decal.scale.set(Math.max(0.12, sz.x * 0.9), Math.max(0.12, sz.z * 0.9), 1); decal.position.set(c.x, it.bounds.min.y + 0.004, c.z); }
+  // trace spécifique de l'objet (bible 02) : auréole, miettes, ovale de papier peint intact…
+  const decal = apt.makeTrace(it) || new THREE.Group();
   decal.visible = false; scene.add(decal);
   it.decal = decal;
 
   effects.push({ t: 0, it, mark, mats, decal, baseX: it.group.position.x });
 
-  if (it.id === 'obj_02_vcr') { // la télé posée dessus retombe
-    const tv = apt.items.find((i) => i.id === 'obj_01_tv');
-    if (tv && !tv.gone) { tv.group.position.y -= 0.08; tv.hitbox.position.y -= 0.08; tv.bounds.translate(new THREE.Vector3(0, -0.08, 0)); }
-    else if (tv?.decal) tv.decal.position.y -= 0.08;
-  }
+  if (henri) henri.seized(apt.items.filter((x) => x.gone).length, it); // il se voûte, tourne la tête vers la photo ou la machine
 
   quota.value += it.eur;
   deltaEl.textContent = `+${fmt(it.eur)} €`;

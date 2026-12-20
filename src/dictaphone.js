@@ -3,22 +3,21 @@ import * as THREE from 'three';
 import { ps1Material } from './ps1.js';
 import { canvas, toTexture, plain } from './textures.js';
 
-function bodyTex() {
-  const [c, g] = canvas(64, 64);
-  g.fillStyle = '#3A3C3F'; g.fillRect(0, 0, 64, 64);
-  g.fillStyle = '#2A2C2E'; g.fillRect(0, 0, 64, 2); g.fillRect(0, 62, 64, 2);
-  g.fillStyle = '#111'; for (let y = 6; y < 26; y += 3) for (let x = 10; x < 54; x += 3) g.fillRect(x, y, 1, 1); // grille
-  g.fillStyle = '#0C0E10'; g.fillRect(10, 32, 44, 20);              // fenêtre vitrée
-  g.fillStyle = 'rgba(160,180,190,0.25)'; g.fillRect(12, 33, 14, 2);
-  g.fillStyle = '#C4C0B4'; g.font = 'bold 6px monospace'; g.fillText('REC', 40, 60);
-  g.fillStyle = '#6A6C70'; g.fillRect(4, 56, 6, 4); g.fillRect(14, 56, 6, 4); g.fillRect(24, 56, 6, 4);
+function bodyTex() { // SONOVOX M-94 : gris anthracite mat, grille de micro, fenêtre cassette, marque
+  const [c, g] = canvas(64, 128);
+  g.fillStyle = '#383A3D'; g.fillRect(0, 0, 64, 128);
+  g.fillStyle = '#111'; for (let y = 8; y < 44; y += 3) for (let x = 10; x < 54; x += 3) g.fillRect(x, y, 1, 1);
+  g.fillStyle = '#0C0E10'; g.fillRect(9, 58, 46, 30);
+  g.fillStyle = 'rgba(160,180,190,0.25)'; g.fillRect(11, 59, 16, 2);
+  g.fillStyle = '#C4C0B4'; g.font = 'bold 7px monospace'; g.textAlign = 'center'; g.fillText('SONOVOX', 32, 104); g.font = 'bold 5px monospace'; g.fillText('M-94', 32, 112);
+  g.fillStyle = '#4A4C50'; g.fillRect(6, 118, 52, 6);
   return toTexture(c, false);
 }
 function reelTex() {
   const [c, g] = canvas(16, 16);
   g.fillStyle = '#0C0E10'; g.fillRect(0, 0, 16, 16);
   g.fillStyle = '#4A3226'; g.beginPath(); g.arc(8, 8, 7, 0, Math.PI * 2); g.fill();   // bande magnétique
-  g.fillStyle = '#D8D4C6'; g.beginPath(); g.arc(8, 8, 3, 0, Math.PI * 2); g.fill();   // moyeu
+  g.fillStyle = '#E8E4D8'; g.beginPath(); g.arc(8, 8, 4, 0, Math.PI * 2); g.fill();   // micro-bobine blanche
   g.fillStyle = '#0C0E10'; g.fillRect(7, 5, 2, 6); g.fillRect(5, 7, 6, 2);
   return toTexture(c, false);
 }
@@ -29,30 +28,36 @@ export function createDictaphone(vmScene) {
   const rig = new THREE.Group(); vmScene.add(rig);
   const dev = new THREE.Group(); rig.add(dev);
 
-  const side = M(plain('#2E3033', 8, 8, 0.2)), front = M(bodyTex());
-  dev.add(new THREE.Mesh(new THREE.BoxGeometry(0.06, 0.1, 0.022), [side, side, side, side, front, side]));
+  // 6,2 x 11,8 x 2,4 cm
+  const sideTex = canvas(16, 64); { const g = sideTex[1]; g.fillStyle = '#323437'; g.fillRect(0, 0, 16, 64); g.fillStyle = '#1A1A1C'; g.fillRect(5, 14, 6, 22); g.fillStyle = '#8A8C90'; g.fillRect(5, 16, 6, 5); g.fillStyle = '#C4C0B4'; g.font = 'bold 4px monospace'; g.fillText('R', 1, 20); g.fillText('P', 1, 27); g.fillText('S', 1, 34); }
+  const side = M(toTexture(sideTex[0], false)), front = M(bodyTex()), plainSide = M(plain('#2E3033', 8, 8, 0.2));
+  dev.add(new THREE.Mesh(new THREE.BoxGeometry(0.062, 0.118, 0.024), [side, plainSide, plainSide, plainSide, front, plainSide]));
   const reels = [];
-  for (const x of [-0.011, 0.011]) {
-    const r = new THREE.Mesh(new THREE.CircleGeometry(0.0075, 6), M(reelTex()));
-    r.position.set(x, -0.016, 0.0115); dev.add(r); reels.push(r);
+  for (const x of [-0.012, 0.012]) {
+    const r = new THREE.Mesh(new THREE.CircleGeometry(0.0085, 8), M(reelTex()));
+    r.position.set(x, -0.008, 0.0125); dev.add(r); reels.push(r);
   }
   const ledMat = M(plain('#E02424', 4, 4, 0), { emissive: 1, tint: 0x400000 });
-  const led = new THREE.Mesh(new THREE.BoxGeometry(0.006, 0.004, 0.004), ledMat);
-  led.position.set(0.02, 0.043, 0.012); dev.add(led);
+  const led = new THREE.Mesh(new THREE.CylinderGeometry(0.003, 0.003, 0.004, 6), ledMat);  // diode REC en relief
+  led.rotation.x = Math.PI / 2; led.position.set(0.022, 0.05, 0.013); dev.add(led);
+  const redBtn = new THREE.Mesh(new THREE.BoxGeometry(0.004, 0.012, 0.008), M(plain('#A82018', 4, 4, 0.2)));
+  redBtn.position.set(-0.032, 0.03, 0); dev.add(redBtn);                                    // bouton latéral rouge
 
   // Main gauche qui tient l'appareil par le bas + manche de manteau vers le bas-gauche
-  const skin = M(plain('#C4B19E', 8, 8, 0.6));
-  const grip = new THREE.Mesh(new THREE.BoxGeometry(0.075, 0.05, 0.05), skin); grip.position.set(0.006, -0.055, -0.008); dev.add(grip);
-  const thumb = new THREE.Mesh(new THREE.BoxGeometry(0.02, 0.04, 0.02), skin); thumb.position.set(0.034, -0.024, 0.012); dev.add(thumb);
+  const skin = M(plain('#C2AF9D', 8, 8, 0.6));
+  // pouce sur le côté, index posé sur la touche REC, 3 doigts en bloc derrière
+  const grip = new THREE.Mesh(new THREE.BoxGeometry(0.07, 0.06, 0.03), skin); grip.position.set(0.004, -0.06, -0.022); dev.add(grip);
+  const thumb = new THREE.Mesh(new THREE.BoxGeometry(0.016, 0.045, 0.018), skin); thumb.position.set(0.037, -0.03, 0.006); thumb.rotation.z = -0.2; dev.add(thumb);
+  const index = new THREE.Mesh(new THREE.BoxGeometry(0.015, 0.05, 0.015), skin); index.position.set(-0.02, 0.05, -0.006); index.rotation.x = -0.5; dev.add(index);
   const dirArm = new THREE.Vector3(-0.5, -0.6, 0.62).normalize();
   const arm = (len, r0, r1, mat, start) => {
     const o = new THREE.Mesh(new THREE.CylinderGeometry(r1, r0, len, 6), mat);
     o.quaternion.setFromUnitVectors(new THREE.Vector3(0, -1, 0), dirArm);
     o.position.copy(start).addScaledVector(dirArm, len / 2); dev.add(o);
   };
-  const wrist = new THREE.Vector3(-0.01, -0.07, 0.0);
-  arm(0.03, 0.036, 0.04, M(plain('#B8B4A6', 8, 8, 0.5)), wrist);
-  arm(0.4, 0.052, 0.066, M(plain('#2E3033', 16, 16, 0.6)), wrist.clone().addScaledVector(dirArm, 0.025));
+  const wrist = new THREE.Vector3(-0.005, -0.085, -0.02);
+  arm(0.025, 0.036, 0.04, M(plain('#B5B0A3', 8, 8, 0.5)), wrist);
+  arm(0.45, 0.052, 0.068, M(plain('#2B2D30', 16, 16, 0.6)), wrist.clone().addScaledVector(dirArm, 0.022));
   dev.rotation.set(0.15, 0.3, -0.08);
 
   const SHOWN = new THREE.Vector3(-0.2, -0.105, -0.4), HIDDEN = new THREE.Vector3(-0.24, -0.42, -0.4);

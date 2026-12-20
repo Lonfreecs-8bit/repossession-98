@@ -32,7 +32,8 @@ Jeu 3D en vue subjective, rendu PS1 (1998). Huissier de saisie nocturne, ADN Und
 - `src/config.js` : étape publiée (3 à 6) et quota
 - `src/flow.js` + `src/cinema.js` + `src/meta.js` : allumage, démarrage, écran titre, introduction, mémoire des nuits
 - `src/story.js` : tous les textes de la nuit 1 (Henri, papiers, faille, rapport)
-- `src/npc.js` : Henri et la pile de papiers · `src/dictaphone.js` · `src/dialogue.js` · `src/report.js`
+- `src/henri.js` : Henri Delmas · `src/objects.js` : les 12 objets · `src/furniture.js` : meubles et décors · `src/paint.js` : peinture de textures
+- `src/npc.js` : la pile de papiers · `src/dictaphone.js` · `src/dialogue.js` · `src/report.js`
 - `vendor/three.module.min.js` : Three.js r170 (local, pour le hors-ligne)
 
 ## Avancement
@@ -43,4 +44,5 @@ Jeu 3D en vue subjective, rendu PS1 (1998). Huissier de saisie nocturne, ADN Und
 - [x] Étape 5 : Henri, dictaphone, dialogues (v0.5.0)
 - [x] Étape 6 : faille du 29 février, ascenseur, bilan de nuit (v0.6.0)
 - [x] Écran d'accueil, démarrage, introduction de la nuit 1 (v0.7.0)
+- [x] Bibles de production 01-03 : Henri détaillé, mains, 12 objets 6 faces + traces, meubles, fenêtre, couloir (v0.8.0)
 - [ ] Étape 7 : la dégradation visible

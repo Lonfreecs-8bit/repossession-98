@@ -3,21 +3,22 @@
 import * as THREE from 'three';
 import { ps1Material } from './ps1.js';
 import { canvas, toTexture, grime, plain } from './textures.js';
+import { tex } from './paint.js';
 
 const D = THREE.MathUtils.degToRad;
-const IDLE = { p: new THREE.Vector3(0.21, -0.13, -0.44), r: new THREE.Euler(D(8), D(-14), D(4)) };
-const AIM = { p: new THREE.Vector3(0.18, -0.105, -0.42) };
+const IDLE = { p: new THREE.Vector3(0.22, -0.15, -0.46), r: new THREE.Euler(D(8), D(-14), D(4)) };
+const AIM = { p: new THREE.Vector3(0.19, -0.125, -0.44) };
 const SLAM = { p: new THREE.Vector3(0.03, -0.05, -0.52), r: new THREE.Euler(D(-70), D(-4), D(0)) };
 
 function wool() {
   const [c, g] = canvas(64, 64);
-  g.fillStyle = '#2E3033'; g.fillRect(0, 0, 64, 64);
-  for (let i = 0; i < 900; i++) { g.fillStyle = Math.random() < 0.5 ? '#383A3E' : '#24262A'; g.fillRect(Math.random() * 64 | 0, Math.random() * 64 | 0, 1, 1); }
+  g.fillStyle = '#2B2D30'; g.fillRect(0, 0, 64, 64);
+  for (let i = 0; i < 900; i++) { g.fillStyle = Math.random() < 0.5 ? '#35373B' : '#222427'; g.fillRect(Math.random() * 64 | 0, Math.random() * 64 | 0, 1, 1); }
   return toTexture(c);
 }
 function inkRubber() {
   const [c, g] = canvas(64, 64);
-  g.fillStyle = '#8F1D18'; g.fillRect(0, 0, 64, 64);
+  g.fillStyle = '#8A1C17'; g.fillRect(0, 0, 64, 64);
   grime(g, 64, 64, 1.2, 0.5);
   g.fillStyle = '#5A0E0A'; g.fillRect(0, 0, 64, 6); g.fillRect(0, 58, 64, 6);
   return toTexture(c);
@@ -32,32 +33,39 @@ export function createViewmodel() {
   const rig = new THREE.Group(); scene.add(rig);           // position globale (repos / visée / coup)
   const hand = new THREE.Group(); rig.add(hand);
 
-  // Tampon (élément principal) : pommeau, poignée en bois tourné, semelle, caoutchouc rouge taché d'encre
-  const wood = M(plain('#4F3122', 16, 16, 0.5));
+  // Tampon « SAISI » (7 x 3 x 9,5 cm) : manche en bois tourné 8 pans, collerette métallique oxydée,
+  // semelle caoutchouc rouge-bordeaux imbibée d'encre qui tache le bas du bois
+  const wood = M(plain('#4A2E1F', 16, 16, 0.5));
+  const inkedWood = M(tex(16, 16, (P) => { P.fill('#4A2E1F'); P.rect(0, 11, 16, 5, '#5A1410'); P.noise(0.5, 0.2); }));
   const add = (geo, m, x, y, z) => { const o = new THREE.Mesh(geo, m); o.position.set(x, y, z); hand.add(o); return o; };
-  add(new THREE.CylinderGeometry(0.026, 0.018, 0.028, 6), wood, 0, 0.075, 0);           // pommeau
-  add(new THREE.CylinderGeometry(0.016, 0.024, 0.1, 6), wood, 0, 0.012, 0);             // poignée
-  add(new THREE.BoxGeometry(0.1, 0.02, 0.064), wood, 0, -0.046, 0);                     // semelle bois
-  add(new THREE.BoxGeometry(0.096, 0.024, 0.06), M(inkRubber()), 0, -0.068, 0);         // caoutchouc
+  add(new THREE.SphereGeometry(0.022, 8, 4), wood, 0, 0.078, 0).scale.y = 0.8;                       // pommeau tourné
+  add(new THREE.CylinderGeometry(0.013, 0.019, 0.075, 8), wood, 0, 0.032, 0);                         // manche 8 pans
+  add(new THREE.CylinderGeometry(0.02, 0.02, 0.012, 8), M(plain('#5E6A60', 8, 8, 0.8)), 0, -0.01, 0); // collerette oxydée
+  add(new THREE.BoxGeometry(0.074, 0.018, 0.034), inkedWood, 0, -0.026, 0);                            // semelle bois
+  add(new THREE.BoxGeometry(0.07, 0.01, 0.03), M(inkRubber()), 0, -0.04, 0);                            // caoutchouc
 
-  // Poing anguleux (doigts fusionnés en bloc) qui serre la poignée par le côté droit
-  const skin = M(plain('#C4B19E', 16, 16, 0.6));
-  add(new THREE.BoxGeometry(0.06, 0.064, 0.07), skin, 0.04, 0.02, 0.004).rotation.z = -0.15;   // paume
-  add(new THREE.BoxGeometry(0.05, 0.05, 0.022), skin, 0.012, 0.018, -0.034);                    // doigts devant la poignée
-  add(new THREE.BoxGeometry(0.022, 0.03, 0.05), skin, 0.006, 0.05, 0.03).rotation.y = 0.4;      // pouce
+  // Main nue, peau pâle : pouce et index séparés, 3 autres doigts en bloc (index taché d'encre)
+  const skin = M(plain('#C2AF9D', 16, 16, 0.15));
+  const inkIdx = M(tex(16, 16, (P) => { P.fill('#C2AF9D'); P.rect(0, 0, 16, 5, '#3A1A1A'); P.noise(0.4, 0.15); }));
+  add(new THREE.BoxGeometry(0.055, 0.06, 0.06), skin, 0.034, 0.03, 0.006).rotation.z = -0.15;       // paume
+  add(new THREE.BoxGeometry(0.036, 0.045, 0.024), skin, 0.018, 0.024, -0.028);                        // 3 doigts en bloc autour du manche
+  const idx = add(new THREE.BoxGeometry(0.015, 0.05, 0.015), inkIdx, 0.004, 0.06, -0.026); idx.rotation.x = 0.35; // index qui guide le tampon
+  add(new THREE.BoxGeometry(0.018, 0.026, 0.045), skin, -0.006, 0.055, 0.024).rotation.y = 0.45;     // pouce
 
-  // Poignet de chemise puis manche de manteau, qui partent vers le bas-droite hors de l'écran
+  // Poignet de chemise blanche froissée (2,5 cm) puis manche de manteau laine anthracite (24 cm visibles)
   const dirArm = new THREE.Vector3(0.55, -0.55, 0.62).normalize();
   const along = (len, r0, r1, m, start) => {
-    const o = new THREE.Mesh(new THREE.CylinderGeometry(r1, r0, len, 6), m);
+    const o = new THREE.Mesh(new THREE.CylinderGeometry(r1, r0, len, 7), m);
     o.quaternion.setFromUnitVectors(new THREE.Vector3(0, -1, 0), dirArm);
     o.position.copy(start).addScaledVector(dirArm, len / 2); hand.add(o); return o;
   };
-  const wrist = new THREE.Vector3(0.07, 0.0, 0.03);
-  along(0.035, 0.042, 0.046, M(plain('#B8B4A6', 16, 16, 0.5)), wrist);                          // poignet chemise froissé
-  along(0.45, 0.058, 0.072, M(wool()), wrist.clone().addScaledVector(dirArm, 0.03));             // manche un peu trop longue
-  hand.rotation.set(0.22, 0.25, 0.05);
-  hand.scale.setScalar(0.85);
+  const wrist = new THREE.Vector3(0.06, 0.0, 0.035);
+  along(0.025, 0.036, 0.04, M(tex(16, 16, (P) => { P.fill('#B5B0A3'); for (let i = 0; i < 6; i++) P.rect(0, i * 3, 16, 1, 'rgba(110,104,92,0.5)'); })), wrist);
+  along(0.24, 0.052, 0.064, M(wool()), wrist.clone().addScaledVector(dirArm, 0.022));
+  along(0.3, 0.064, 0.07, M(wool()), wrist.clone().addScaledVector(dirArm, 0.26));
+
+  hand.rotation.set(0.4, 0.35, 0.05);
+  hand.scale.setScalar(0.75);
 
   rig.position.copy(IDLE.p); rig.rotation.copy(IDLE.r);
 

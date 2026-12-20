@@ -2,6 +2,7 @@
 import * as THREE from 'three';
 import { ps1Material, shared } from './ps1.js';
 import { box } from './collide.js';
+import { tex } from './paint.js';
 
 export const W = 1.85, H = 2.35, L = 28.0;
 const HW = W / 2;
@@ -172,16 +173,21 @@ export function buildCorridor(scene, T) {
     { z: 3, mode: 'stable' }, { z: 9, mode: 'weak' }, { z: 15, mode: 'flicker' },
     { z: 21, mode: 'dead' }, { z: 27, mode: 'stable' },
   ];
+  // Néons en relief : caisson métallique 125 x 14 x 8 cm, tube 6 pans aux extrémités noircies, cage grillagée
+  const caseMat = ps1Material(T.neonCase), cageMat = ps1Material(T.neonCage, { side: THREE.DoubleSide });
   const neons = neonDefs.map((n) => {
-    const mesh = quad(1.1, 0.2, 2, 1, n.mode === 'dead' ? T.neonDead : T.neonOn, 1, 1, { emissive: n.mode === 'dead' ? 0 : 1 });
-    mesh.rotation.x = Math.PI / 2; mesh.position.set(0, H - 0.015, n.z); scene.add(mesh);
+    const g = new THREE.Group(); g.position.set(0, H, n.z); scene.add(g);
+    const box_ = new THREE.Mesh(new THREE.BoxGeometry(1.25, 0.08, 0.14), caseMat); box_.position.y = -0.04; g.add(box_);
+    const mesh = new THREE.Mesh(new THREE.CylinderGeometry(0.015, 0.015, 1.18, 6), ps1Material(n.mode === 'dead' ? T.tubeDead : T.tubeOn, { emissive: n.mode === 'dead' ? 0 : 1 }));
+    mesh.rotation.z = Math.PI / 2; mesh.position.y = -0.1; g.add(mesh);
+    const cage = new THREE.Mesh(new THREE.PlaneGeometry(1.22, 0.13), cageMat); cage.rotation.x = Math.PI / 2; cage.position.y = -0.125; g.add(cage);
     return { ...n, base: n.mode, mesh, level: 1, timer: 0 };
   });
   // Change l'état d'un néon (écran titre dégradé). mode : stable | weak | flicker | dead
   function setNeon(i, mode) {
     const n = neons[i]; n.mode = mode; n.level = 1;
     const u = n.mesh.material.uniforms;
-    u.map.value = mode === 'dead' ? T.neonDead : T.neonOn; u.uEmissive.value = mode === 'dead' ? 0 : 1;
+    u.map.value = mode === 'dead' ? T.tubeDead : T.tubeOn; u.uEmissive.value = mode === 'dead' ? 0 : 1;
   }
 
   // Table des lumières (8 max, éclairage par sommet)
@@ -237,8 +243,9 @@ function buildDoor402(scene, T, d, colliders) {
   const pivot = new THREE.Group();
   pivot.position.set(HW - 0.01, 0, hingeZ);
   pivot.rotation.y = -Math.PI / 2;
-  const panel = quad(0.9, 2.05, 2, 4, T.door(402, null), 1, 1, { side: THREE.DoubleSide });
-  panel.position.set(0.45, 1.025, 0);
+  const dm = ps1Material(T.door(402, null)), de = ps1Material(T.frame);
+  const panel = new THREE.Mesh(new THREE.BoxGeometry(0.9, 2.05, 0.05), [de, de, de, de, dm, ps1Material(T.door(402, null))]);
+  panel.position.set(0.45, 1.025, 0.015);
   pivot.add(panel); scene.add(pivot);
   const blocker = box(HW - 0.05, HW + 0.15, d.z - DOOR402.half, d.z + DOOR402.half);
   colliders.push(blocker);

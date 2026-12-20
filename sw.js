@@ -9,7 +9,7 @@ const FILES = [
   './src/main.js', './src/ps1.js', './src/textures.js', './src/corridor.js',
   './src/player.js', './src/audio.js', './src/collide.js', './src/config.js',
   './src/apartment.js', './src/aptTextures.js', './src/viewmodel.js',
-  './src/story.js', './src/cinema.js', './src/flow.js', './src/meta.js', './src/npc.js', './src/dictaphone.js', './src/dialogue.js', './src/report.js',
+  './src/story.js', './src/paint.js', './src/objects.js', './src/furniture.js', './src/henri.js', './src/cinema.js', './src/flow.js', './src/meta.js', './src/npc.js', './src/dictaphone.js', './src/dialogue.js', './src/report.js',
 ];
 
 self.addEventListener('install', (e) => {

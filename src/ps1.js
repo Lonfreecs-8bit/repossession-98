@@ -2,7 +2,7 @@
 // textures affines sans filtrage, brouillard linéaire, puis passe finale 5 bits + tramage Bayer 4x4.
 import * as THREE from 'three';
 
-export const MAX_LIGHTS = 12;
+export const MAX_LIGHTS = 14;
 // Zones de lumière : 0 = couloir, 1 = appartement 402. Un matériau ne reçoit que les lumières de sa zone
 // (sinon les néons du couloir traverseraient les murs).
 
@@ -70,7 +70,7 @@ const worldVS = /* glsl */`
 
 const worldFS = /* glsl */`
   uniform sampler2D map; uniform float uAffine; uniform vec3 uFogColor; uniform vec2 uFog;
-  uniform float uAdditive; uniform float uDissolve; uniform vec3 uFlash; uniform float uFlashOn;
+  uniform float uAdditive; uniform float uBlend; uniform float uDissolve; uniform vec3 uFlash; uniform float uFlashOn;
   varying vec2 vUvP; varying vec2 vUvA; varying float vW; varying vec3 vLight; varying float vDist;
   float bayer2(vec2 a) { a = floor(a); return fract(dot(a, vec2(0.5, a.y * 0.75))); }
   float bayer4(vec2 a) { return bayer2(0.5 * a) * 0.25 + bayer2(a); }
@@ -78,12 +78,13 @@ const worldFS = /* glsl */`
     if (uDissolve > 0.0 && bayer4(gl_FragCoord.xy) < uDissolve) discard; // dissolution tramée
     vec2 uv = mix(vUvP, vUvA / vW, uAffine);
     vec4 t = texture2D(map, uv);
-    if (uAdditive < 0.5 && t.a < 0.5) discard;
+    if (uBlend > 0.5) { if (t.a < 0.03) discard; }
+    else if (uAdditive < 0.5 && t.a < 0.5) discard;
     vec3 c = t.rgb * vLight;
     if (uFlashOn > 0.5) c = uFlash;                // clignotement 1 bit de l'effacement
     float f = clamp((vDist - uFog.x) / (uFog.y - uFog.x), 0.0, 1.0);
     c = mix(c, uAdditive > 0.5 ? vec3(0.0) : uFogColor, f);
-    gl_FragColor = vec4(c, 1.0);
+    gl_FragColor = vec4(c, uBlend > 0.5 ? t.a : 1.0);
   }
 `;
 
@@ -96,6 +97,7 @@ export function ps1Material(map, opts = {}) {
       uEmissive: { value: opts.emissive ?? 0 },
       uTint: { value: new THREE.Color(opts.tint ?? 0xffffff) },
       uAdditive: { value: opts.additive ? 1 : 0 },
+      uBlend: { value: opts.blend ? 1 : 0 },
       uZone: { value: opts.zone ?? 0 },
       uAmbient: { value: new THREE.Color(opts.ambient ?? CORRIDOR_AMBIENT) },
       uAO: { value: opts.ao ?? 1 },
@@ -107,6 +109,7 @@ export function ps1Material(map, opts = {}) {
     fragmentShader: worldFS,
     side: opts.side ?? THREE.FrontSide,
   });
+  if (opts.blend) { m.transparent = true; m.depthWrite = false; }
   if (opts.additive) {
     m.transparent = true; m.depthWrite = false; m.blending = THREE.AdditiveBlending;
   }
