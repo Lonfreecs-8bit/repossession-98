@@ -9,7 +9,9 @@ Jeu 3D en vue subjective, rendu PS1 (1998). Huissier de saisie nocturne, ADN Und
 - ← → : tourner
 - Q D : se décaler
 - R F : regarder en haut / en bas (sinon la visée verticale est assistée)
-- Espace / Entrée, clic ou toucher l'écran : agir (ouvrir, tamponner)
+- Espace / Entrée, clic ou toucher l'écran : agir (ouvrir, tamponner, interroger)
+- Tab ou bouton DICTAPHONE (iPad) : sortir / ranger le dictaphone
+- 1 à 4 ou ↑ ↓ + Espace, ou toucher : choisir dans les menus
 - P : afficher / masquer le compteur d'images
 - C : lignes CRT
 
@@ -27,7 +29,9 @@ Jeu 3D en vue subjective, rendu PS1 (1998). Huissier de saisie nocturne, ADN Und
 - `src/apartment.js` + `src/aptTextures.js` : appartement 402, meubles, 12 objets, lumières
 - `src/viewmodel.js` : main droite, manche et tampon SAISI
 - `src/collide.js` : collisions par boîtes, glissement contre les murs
-- `src/config.js` : étape publiée (3 = inspection, 4 = tampon) et quota
+- `src/config.js` : étape publiée (3 à 6) et quota
+- `src/story.js` : tous les textes de la nuit 1 (Henri, papiers, faille, rapport)
+- `src/npc.js` : Henri et la pile de papiers · `src/dictaphone.js` · `src/dialogue.js` · `src/report.js`
 - `vendor/three.module.min.js` : Three.js r170 (local, pour le hors-ligne)
 
 ## Avancement
@@ -35,4 +39,6 @@ Jeu 3D en vue subjective, rendu PS1 (1998). Huissier de saisie nocturne, ADN Und
 - [x] Étape 2 : couloir PS1, déplacements, collisions, pas, compteur d'images
 - [x] Étape 3 : appartement 402, 12 objets inspectables, viseur, collisions (v0.3.0)
 - [x] Étape 4 : tampon SAISI, effacement, quota 600 € (v0.4.0)
-- [ ] Étape 5 : le locataire et le dictaphone
+- [x] Étape 5 : Henri, dictaphone, dialogues (v0.5.0)
+- [x] Étape 6 : faille du 29 février, ascenseur, bilan de nuit (v0.6.0)
+- [ ] Étape 7 : la dégradation visible
