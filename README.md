@@ -8,6 +8,8 @@ Jeu 3D en vue subjective, rendu PS1 (1998). Huissier de saisie nocturne, ADN Und
 - ↑ ↓ (ou Z S) : avancer / reculer
 - ← → : tourner
 - Q D : se décaler
+- R F : regarder en haut / en bas (sinon la visée verticale est assistée)
+- Espace / Entrée, clic ou toucher l'écran : agir (ouvrir, tamponner)
 - P : afficher / masquer le compteur d'images
 - C : lignes CRT
 
@@ -21,10 +23,16 @@ Jeu 3D en vue subjective, rendu PS1 (1998). Huissier de saisie nocturne, ADN Und
 - `src/textures.js` : textures 64-128 px peintes au code (bible visuelle)
 - `src/corridor.js` : le couloir du 4e étage, néons, portes, objets
 - `src/player.js` : déplacements, balancement, collisions
-- `src/audio.js` : sons synthétisés (pas, néons, immeuble)
+- `src/audio.js` : sons synthétisés (pas, néons, porte, tampon, fax, compteur, frigo, télé)
+- `src/apartment.js` + `src/aptTextures.js` : appartement 402, meubles, 12 objets, lumières
+- `src/viewmodel.js` : main droite, manche et tampon SAISI
+- `src/collide.js` : collisions par boîtes, glissement contre les murs
+- `src/config.js` : étape publiée (3 = inspection, 4 = tampon) et quota
 - `vendor/three.module.min.js` : Three.js r170 (local, pour le hors-ligne)
 
 ## Avancement
 - [x] Étape 1 : dépôt, page en ligne, installable, hors-ligne, version affichée
 - [x] Étape 2 : couloir PS1, déplacements, collisions, pas, compteur d'images
-- [ ] Étape 3 : un appartement meublé
+- [x] Étape 3 : appartement 402, 12 objets inspectables, viseur, collisions (v0.3.0)
+- [x] Étape 4 : tampon SAISI, effacement, quota 600 € (v0.4.0)
+- [ ] Étape 5 : le locataire et le dictaphone
