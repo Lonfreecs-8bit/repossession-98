@@ -1,0 +1,172 @@
+// Le couloir du 4e étage (bible §2, §3, §4). Axe du couloir = +z (0 → 28 m), x = largeur, y = hauteur.
+import * as THREE from 'three';
+import { ps1Material, shared, MAX_LIGHTS } from './ps1.js';
+
+export const W = 1.85, H = 2.35, L = 28.0;
+const HW = W / 2;
+
+// Plan subdivisé (les sommets portent l'éclairage, et la subdivision limite la distorsion affine).
+function quad(w, h, segW, segH, map, uRep = 1, vRep = 1, opts) {
+  const g = new THREE.PlaneGeometry(w, h, segW, segH);
+  const uv = g.attributes.uv;
+  for (let i = 0; i < uv.count; i++) uv.setXY(i, uv.getX(i) * uRep, uv.getY(i) * vRep);
+  return new THREE.Mesh(g, ps1Material(map, opts));
+}
+
+// Place un objet (construit face à +z) contre un mur : côté 'L' (x<0) ou 'R' (x>0).
+function onWall(obj, side, z, y, eps = 0.006) {
+  obj.rotation.y = side === 'L' ? Math.PI / 2 : -Math.PI / 2;
+  obj.position.set(side === 'L' ? -HW + eps : HW - eps, y, z);
+  return obj;
+}
+
+function boxWithFront(w, h, d, front, sideTex) {
+  const side = ps1Material(sideTex);
+  const mats = [side, side, side, side, ps1Material(front), side];
+  return new THREE.Mesh(new THREE.BoxGeometry(w, h, d), mats);
+}
+
+export function buildCorridor(scene, T) {
+  const colliders = []; // cercles {x, z, r} que le joueur ne peut pas traverser
+  const segs = Math.round(L / 0.5);
+
+  // Sol (subdivisé tous les 0,5 m)
+  const floor = quad(W, L, 4, segs, T.floor, 1, L / W);
+  floor.rotation.x = -Math.PI / 2; floor.position.set(0, 0, L / 2); scene.add(floor);
+
+  // Plafond bas
+  const ceil = quad(W, L, 4, segs, T.ceiling, W / 1.2, L / 1.2);
+  ceil.rotation.x = Math.PI / 2; ceil.position.set(0, H, L / 2); scene.add(ceil);
+
+  // Murs : soubassement vert (1,20 m) + crépi jauni au-dessus
+  for (const side of ['L', 'R']) {
+    const low = quad(L, 1.2, segs, 2, T.wallLower, L / 2.4, 1);
+    scene.add(onWall(low, side, L / 2, 0.6, 0));
+    const up = quad(L, H - 1.2, segs, 2, T.wallUpper, L / 2.3, 1);
+    scene.add(onWall(up, side, L / 2, 1.2 + (H - 1.2) / 2, 0));
+  }
+
+  // Fond côté ascenseur (z = 0)
+  const endA = quad(W, H, 4, 4, T.concrete, 2, 2.5); endA.position.set(0, H / 2, 0); scene.add(endA);
+  const elev = quad(1.85, 1.85, 4, 4, T.elevator); elev.position.set(0, 0.925, 0.005); scene.add(elev);
+
+  // Fond côté escalier (z = 28) : porte coupe-feu + panneau SORTIE
+  const endB = quad(W, H, 4, 4, T.concrete, 2, 2.5); endB.rotation.y = Math.PI; endB.position.set(0, H / 2, L); scene.add(endB);
+  const fire = quad(1.0, 2.05, 2, 4, T.fireDoor); fire.rotation.y = Math.PI; fire.position.set(0, 1.025, L - 0.005); scene.add(fire);
+  const exitM = ps1Material(T.exitSign, { emissive: 1, tint: 0xd04038 });
+  const exit = new THREE.Mesh(new THREE.BoxGeometry(0.42, 0.2, 0.08), exitM);
+  exit.position.set(0, 2.17, L - 0.05); exit.rotation.y = Math.PI; scene.add(exit);
+
+  // Portes d'appartements (bible §4). leak : lumière sous la porte (locataire éveillé)
+  const doors = [
+    { n: 401, side: 'L', z: 6.5, variant: 'avis', leak: 'warm' },
+    { n: 402, side: 'R', z: 9.0, variant: null, leak: 'warm' },
+    { n: 403, side: 'L', z: 14.0, variant: null, leak: null },
+    { n: 404, side: 'R', z: 16.5, variant: null, leak: 'warm' },
+    { n: 405, side: 'L', z: 21.5, variant: 'scotch', leak: 'tv' },
+    { n: 406, side: 'R', z: 23.5, variant: 'avis', leak: null },
+  ];
+  const leakLights = [];
+  for (const d of doors) {
+    const door = quad(0.9, 2.05, 2, 4, T.door(d.n, d.variant));
+    scene.add(onWall(door, d.side, d.z, 1.025, 0.008));
+    // chambranle
+    for (const dx of [-0.48, 0.48]) {
+      const jamb = quad(0.06, 2.1, 1, 2, T.frame);
+      jamb.position.x = dx; const g = new THREE.Group(); g.add(jamb);
+      scene.add(onWall(g, d.side, d.z, 1.05, 0.01));
+    }
+    if (d.leak) {
+      const g = new THREE.Group();
+      const p = quad(0.8, 0.4, 1, 1, d.leak === 'tv' ? T.leakTv : T.leakWarm, 1, 1, { emissive: 1, additive: true });
+      p.rotation.x = -Math.PI / 2; p.position.set(0, 0.004, 0.2); p.scale.set(1.1, 1, 1); g.add(p);
+      scene.add(onWall(g, d.side, d.z, 0, 0));
+      if (d.leak !== 'tv' && leakLights.length < 2)
+        leakLights.push({ x: d.side === 'L' ? -HW + 0.15 : HW - 0.15, z: d.z });
+    }
+  }
+
+  // Tableau d'affichage, placard compteur, cendrier
+  scene.add(onWall(quad(0.9, 0.45, 2, 1, T.notice), 'R', 4.0, 1.5));
+  const meter = boxWithFront(0.6, 1.2, 0.1, T.meter, T.frame);
+  scene.add(onWall(meter, 'L', 18.2, 0.95, 0.05)); colliders.push({ x: -HW + 0.05, z: 18.2, r: 0.35 });
+  const ash = boxWithFront(0.24, 0.34, 0.1, T.ashtray, T.ashtray);
+  scene.add(onWall(ash, 'R', 2.2, 0.9, 0.05));
+
+  // Encombrants (bible §4)
+  const trash = new THREE.Mesh(new THREE.IcosahedronGeometry(1, 0), ps1Material(T.trash, { tint: 0x8a8f94 }));
+  trash.scale.set(0.27, 0.38, 0.27); trash.position.set(-0.66, 0.3, 14.7); scene.add(trash);
+  colliders.push({ x: -0.66, z: 14.7, r: 0.32 });
+  const puddle = quad(0.7, 0.5, 1, 1, T.dirt, 1, 1, { tint: 0x55504a });
+  puddle.rotation.x = -Math.PI / 2; puddle.position.set(-0.6, 0.003, 14.75); scene.add(puddle);
+
+  const pot = new THREE.Mesh(new THREE.CylinderGeometry(0.15, 0.11, 0.3, 6), ps1Material(T.pot));
+  pot.position.set(0.66, 0.15, 11.6); scene.add(pot);
+  for (const a of [0, Math.PI / 2]) {
+    const leaves = quad(0.6, 0.8, 1, 1, T.plant, 1, 1, { side: THREE.DoubleSide });
+    leaves.rotation.y = a + 0.3; leaves.position.set(0.66, 0.68, 11.6); scene.add(leaves);
+  }
+  colliders.push({ x: 0.66, z: 11.6, r: 0.28 });
+
+  for (const dz of [-0.09, 0.09]) { // chaussures alignées devant le 404
+    const shoe = new THREE.Mesh(new THREE.BoxGeometry(0.28, 0.08, 0.1), ps1Material(T.shoe));
+    shoe.position.set(HW - 0.38, 0.04, 16.5 + dz); scene.add(shoe);
+  }
+
+  const tv = boxWithFront(0.5, 0.42, 0.45, T.crt, T.frame);
+  tv.position.set(-0.6, 0.21, 0.75); tv.rotation.y = 0.85; scene.add(tv);
+  colliders.push({ x: -0.6, z: 0.75, r: 0.36 });
+
+  // Néons tous les 6 m (bible §3) : stable, faible jaunâtre, clignotant, mort, stable
+  const neonDefs = [
+    { z: 3, mode: 'stable' }, { z: 9, mode: 'weak' }, { z: 15, mode: 'flicker' },
+    { z: 21, mode: 'dead' }, { z: 27, mode: 'stable' },
+  ];
+  const neons = neonDefs.map((n) => {
+    const mesh = quad(1.1, 0.2, 2, 1, n.mode === 'dead' ? T.neonDead : T.neonOn, 1, 1, { emissive: n.mode === 'dead' ? 0 : 1 });
+    mesh.rotation.x = Math.PI / 2; mesh.position.set(0, H - 0.015, n.z); scene.add(mesh);
+    return { ...n, mesh, level: 1, timer: 0 };
+  });
+
+  // Table des lumières (8 max, éclairage par sommet)
+  const lights = [
+    ...neons.map((n) => ({ pos: new THREE.Vector3(0, H - 0.2, n.z), range: 8.5, neon: n })),
+    { pos: new THREE.Vector3(0, 2.05, L - 0.4), range: 3.2, color: new THREE.Color(0xc4221b).multiplyScalar(0.45) },
+    ...leakLights.map((l) => ({ pos: new THREE.Vector3(l.x, 0.05, l.z), range: 1.5, color: new THREE.Color(0xe0a95c).multiplyScalar(0.35) })),
+  ].slice(0, MAX_LIGHTS);
+  lights.forEach((l, i) => { shared.uLightPos.value[i].copy(l.pos); shared.uLightRange.value[i] = l.range; });
+
+  const STABLE = new THREE.Color(0xb5c9b8), WEAK = new THREE.Color(0xc9b88b);
+  let flickerEvent = null; // rappel pour le son de grésillement
+
+  function update(dt) {
+    for (const n of neons) {
+      if (n.mode === 'flicker') { // clignotement irrégulier : longues phases allumées, rafales de coupures
+        n.timer -= dt;
+        if (n.timer <= 0) {
+          const off = n.level > 0.5;
+          n.level = off ? 0.08 + Math.random() * 0.2 : 1;
+          n.timer = off ? 0.03 + Math.random() * 0.12 : (Math.random() < 0.35 ? 0.05 + Math.random() * 0.1 : 0.8 + Math.random() * 3.5);
+          if (off && flickerEvent) flickerEvent(n.z);
+        }
+      }
+    }
+    lights.forEach((l, i) => {
+      const c = shared.uLightCol.value[i];
+      if (!l.neon) { c.copy(l.color); return; }
+      const n = l.neon;
+      if (n.mode === 'dead') c.setRGB(0, 0, 0);
+      else if (n.mode === 'weak') c.copy(WEAK).multiplyScalar(0.8);
+      else c.copy(STABLE).multiplyScalar(1.5 * n.level);
+      const tint = n.mesh.material.uniforms.uTint.value;
+      if (n.mode === 'dead') tint.setRGB(1, 1, 1);
+      else tint.copy(n.mode === 'weak' ? WEAK : STABLE).multiplyScalar(n.mode === 'weak' ? 0.8 : 0.4 + 0.6 * n.level);
+    });
+  }
+
+  return {
+    colliders, update, neons,
+    onFlicker(fn) { flickerEvent = fn; },
+    bounds: { minX: -HW + 0.28, maxX: HW - 0.28, minZ: 0.45, maxZ: L - 0.45 },
+  };
+}

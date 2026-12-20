@@ -1,0 +1,66 @@
+<!DOCTYPE html>
+<html lang="fr">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1, user-scalable=no, viewport-fit=cover">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-status-bar-style" content="black">
+<meta name="apple-mobile-web-app-title" content="REPO '98">
+<meta name="theme-color" content="#0B0D0C">
+<link rel="manifest" href="manifest.webmanifest">
+<link rel="apple-touch-icon" href="icons/icon-192.png">
+<title>REPOSSESSION '98</title>
+<style>
+  html, body { margin: 0; height: 100%; background: #000; overflow: hidden;
+    -webkit-user-select: none; user-select: none; -webkit-touch-callout: none; touch-action: none; }
+  #game { position: absolute; left: 50%; top: 50%; transform: translate(-50%, -50%);
+    image-rendering: pixelated; image-rendering: crisp-edges; background: #0B0D0C; }
+  .overlay { position: absolute; inset: 0; display: flex; flex-direction: column;
+    align-items: center; justify-content: center; color: #9EB8A2; text-align: center;
+    font: 14px/1.6 "Courier New", monospace; letter-spacing: 1px; }
+  #title { background: #0B0D0C; cursor: pointer; }
+  #title h1 { color: #B8251E; font-size: 44px; margin: 0 0 6px; letter-spacing: 6px;
+    text-shadow: 3px 3px 0 #592E22; }
+  #title .blink { margin-top: 36px; animation: blink 1.2s steps(2) infinite; color: #D1C284; }
+  #title .help { margin-top: 28px; color: #4E4D47; font-size: 12px; }
+  @keyframes blink { 50% { opacity: 0; } }
+  #hud { position: absolute; top: 8px; left: 8px; color: #9EB8A2; font: 12px monospace;
+    background: rgba(0,0,0,.55); padding: 3px 6px; pointer-events: none; }
+  #version { position: absolute; bottom: 6px; right: 8px; color: #4E4D47; font: 11px monospace; pointer-events: none; }
+  #portrait { display: none; background: #0B0D0C; z-index: 10; }
+  @media (orientation: portrait) { #portrait { display: flex; } }
+  .hidden { display: none !important; }
+</style>
+</head>
+<body>
+<canvas id="game" width="320" height="240"></canvas>
+
+<div id="title" class="overlay">
+  <h1>REPOSSESSION '98</h1>
+  <div>Immeuble Les Cèdres — 4e étage — 02 h 30</div>
+  <div class="blink">[ APPUIE SUR UNE TOUCHE ]</div>
+  <div class="help">↑ ↓ avancer / reculer · ← → tourner · Q D se décaler<br>P : compteur d'images · C : lignes CRT</div>
+</div>
+
+<div id="hud" class="hidden">-- fps</div>
+<div id="version"></div>
+<div id="portrait" class="overlay">Tourne l'iPad à l'horizontale</div>
+
+<script src="version.js"></script>
+<script>
+  document.getElementById('version').textContent = 'v' + self.APP_VERSION;
+  if ('serviceWorker' in navigator) {
+    let reloaded = false;
+    navigator.serviceWorker.addEventListener('controllerchange', () => {
+      if (reloaded) return; reloaded = true; location.reload();
+    });
+    navigator.serviceWorker.register('sw.js').then((r) => r.update()).catch(() => {});
+  }
+</script>
+<script type="importmap">
+  { "imports": { "three": "./vendor/three.module.min.js" } }
+</script>
+<script type="module" src="src/main.js"></script>
+</body>
+</html>
