@@ -80,7 +80,9 @@ export function buildCorridor(scene, T) {
   colliders.push(box(-HW - 0.5, -HW, -1, L + 1));            // mur gauche
   colliders.push(box(HW, HW + 0.15, -1, d0));                 // mur droit avant la porte (15 cm)
   colliders.push(box(HW, HW + 0.15, d1, L + 1));              // mur droit après la porte
-  colliders.push(box(-2, 2, -0.5, 0));                        // fond ascenseur
+  colliders.push(box(-2, -0.62, -0.5, 0), box(0.62, 2, -0.5, 0)); // fond ascenseur, de part et d'autre de la cabine
+  const elevDoor = box(-0.62, 0.62, -0.08, 0.02); elevDoor.off = true;  // portes de la cabine : fermées une fois sorti
+  colliders.push(elevDoor);
   colliders.push(box(-2, 2, L, L + 0.5));                     // fond coupe-feu
 
   // Fond côté ascenseur (z = 0)
@@ -133,7 +135,7 @@ export function buildCorridor(scene, T) {
   }
 
   // Tableau d'affichage, placard compteur, cendrier
-  scene.add(onWall(quad(0.9, 0.45, 2, 1, T.notice), 'R', 4.0, 1.5));
+  const notice = onWall(quad(0.9, 0.45, 2, 1, T.notice), 'R', 4.0, 1.5); scene.add(notice);
   const meter = boxWithFront(0.6, 1.2, 0.1, T.meter, T.frame);
   scene.add(onWall(meter, 'L', 18.2, 0.95, 0.05)); colliders.push(box(-HW, -HW + 0.12, 17.9, 18.5));
   const ash = boxWithFront(0.24, 0.34, 0.1, T.ashtray, T.ashtray);
@@ -148,15 +150,17 @@ export function buildCorridor(scene, T) {
 
   const pot = new THREE.Mesh(new THREE.CylinderGeometry(0.15, 0.11, 0.3, 6), ps1Material(T.pot));
   pot.position.set(0.66, 0.15, 11.6); scene.add(pot);
+  const plant = [pot];
   for (const a of [0, Math.PI / 2]) {
     const leaves = quad(0.6, 0.8, 1, 1, T.plant, 1, 1, { side: THREE.DoubleSide });
-    leaves.rotation.y = a + 0.3; leaves.position.set(0.66, 0.68, 11.6); scene.add(leaves);
+    leaves.rotation.y = a + 0.3; leaves.position.set(0.66, 0.68, 11.6); scene.add(leaves); plant.push(leaves);
   }
   circle(0.66, 11.6, 0.2);
 
+  const shoes = [];
   for (const dz of [-0.09, 0.09]) { // chaussures alignées devant le 404
     const shoe = new THREE.Mesh(new THREE.BoxGeometry(0.28, 0.08, 0.1), ps1Material(T.shoe));
-    shoe.position.set(HW - 0.38, 0.04, 16.5 + dz); scene.add(shoe);
+    shoe.position.set(HW - 0.38, 0.04, 16.5 + dz); scene.add(shoe); shoes.push(shoe);
   }
 
   const tv = boxWithFront(0.5, 0.42, 0.45, T.crt, T.frame);
@@ -171,8 +175,14 @@ export function buildCorridor(scene, T) {
   const neons = neonDefs.map((n) => {
     const mesh = quad(1.1, 0.2, 2, 1, n.mode === 'dead' ? T.neonDead : T.neonOn, 1, 1, { emissive: n.mode === 'dead' ? 0 : 1 });
     mesh.rotation.x = Math.PI / 2; mesh.position.set(0, H - 0.015, n.z); scene.add(mesh);
-    return { ...n, mesh, level: 1, timer: 0 };
+    return { ...n, base: n.mode, mesh, level: 1, timer: 0 };
   });
+  // Change l'état d'un néon (écran titre dégradé). mode : stable | weak | flicker | dead
+  function setNeon(i, mode) {
+    const n = neons[i]; n.mode = mode; n.level = 1;
+    const u = n.mesh.material.uniforms;
+    u.map.value = mode === 'dead' ? T.neonDead : T.neonOn; u.uEmissive.value = mode === 'dead' ? 0 : 1;
+  }
 
   // Table des lumières (8 max, éclairage par sommet)
   const lights = [
@@ -213,7 +223,9 @@ export function buildCorridor(scene, T) {
   }
 
   return {
-    colliders, neons, door402, occluders, elevHit,
+    colliders, neons, door402, occluders, elevHit, elevDoor, setNeon,
+    props: { tv: [tv], ash: [ash], notice: [notice], trash: [trash, puddle], plant, shoes },
+    propColliders: { tv: colliders.find((c) => Math.abs((c.minX + c.maxX) / 2 + 0.6) < 0.01 && Math.abs((c.minZ + c.maxZ) / 2 - 0.75) < 0.01) },
     update(dt) { update(dt); door402.update(dt); },
     onFlicker(fn) { flickerEvent = fn; },
   };

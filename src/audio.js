@@ -131,6 +131,15 @@ export function createAudio() {
     const t = ctx.currentTime;
     if (kind === 'paper') { if (Math.random() < 0.35) noiseBurst(t, 0.03, 'bandpass', 3000 + Math.random() * 2000, 2, 0.08); return; }
     if (kind === 'system') { tone(t, 980, 980, 0.03, 0.04, 'square'); return; }
+    if (kind === 'supervisor') { // voix filtrée par le haut-parleur de la cabine
+      const f = 98 * (0.95 + Math.random() * 0.1);
+      const o = ctx.createOscillator(); o.type = 'sawtooth'; o.frequency.setValueAtTime(f, t);
+      const bp = ctx.createBiquadFilter(); bp.type = 'bandpass'; bp.frequency.value = 1300; bp.Q.value = 2.2;
+      const g = ctx.createGain(); g.gain.setValueAtTime(0, t); g.gain.linearRampToValueAtTime(0.22, t + 0.005); g.gain.exponentialRampToValueAtTime(0.001, t + 0.07);
+      o.connect(bp).connect(g).connect(master); o.start(t); o.stop(t + 0.08);
+      if (Math.random() < 0.3) noiseBurst(t, 0.03, 'bandpass', 2500, 1, 0.08);
+      return;
+    }
     const vowel = /[aeiouyàâéèêëîïôûù]/i.test(ch);
     const f = 145 * (vowel ? 1.12 : 1) * (0.97 + Math.random() * 0.06);
     const o = ctx.createOscillator(); o.type = 'square'; o.frequency.setValueAtTime(f, t);
@@ -158,7 +167,28 @@ export function createAudio() {
   }
   function stampReport() { tone(ctx.currentTime, 110, 42, 0.05, 0.6); noiseBurst(ctx.currentTime, 0.05, 'lowpass', 400, 1, 0.5); }
 
+  // ---------- Cinématiques ----------
+  function crtOn() { // bzz-clac haute tension
+    const t = ctx.currentTime;
+    tone(t, 50, 30, 0.12, 0.5); noiseBurst(t, 0.06, 'lowpass', 900, 1, 0.5);
+    const o = ctx.createOscillator(); o.type = 'sine'; o.frequency.setValueAtTime(14000, t + 0.05);
+    const g = ctx.createGain(); g.gain.setValueAtTime(0, t); g.gain.linearRampToValueAtTime(0.02, t + 0.1); g.gain.exponentialRampToValueAtTime(0.002, t + 2.5);
+    o.connect(g).connect(master); o.start(t); o.stop(t + 2.6);
+  }
+  const rain = ctx.createBufferSource(); rain.buffer = noise; rain.loop = true;
+  const rainF = ctx.createBiquadFilter(); rainF.type = 'highpass'; rainF.frequency.value = 900;
+  const rainG = ctx.createGain(); rainG.gain.value = 0;
+  rain.connect(rainF).connect(rainG).connect(master); rain.start();
+  function setRain(l) { rainG.gain.setTargetAtTime(l * 0.5, ctx.currentTime, 0.3); }
+  const cab = ctx.createOscillator(); cab.type = 'triangle'; cab.frequency.value = 62;
+  const cabG = ctx.createGain(); cabG.gain.value = 0; cab.connect(cabG).connect(master); cab.start();
+  function setCabin(l) { cabG.gain.setTargetAtTime(l * 0.09, ctx.currentTime, 0.2); }
+  function doors() { const t = ctx.currentTime; noiseBurst(t, 1.1, 'bandpass', 700, 3, 0.18, 350); tone(t + 1.05, 80, 45, 0.15, 0.35); }
+  function ding() { const t = ctx.currentTime; tone(t, 660, 660, 1.4, 0.16, 'sine'); tone(t, 1320, 1320, 0.8, 0.05, 'sine'); }
+  function card() { printer(30); }
+
   return {
+    crtOn, setRain, setCabin, doors, ding, card,
     ctx, step, crackle, setHum, setFridge, setTv, creak, aim, thudEmpty, seize, validated,
     setHiss, dictaClick, voice, setVoiceVol, paper, ui, recBip, elevator, printer, stampReport,
     resume: () => ctx.resume(),

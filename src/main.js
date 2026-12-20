@@ -1,6 +1,9 @@
 // REPOSSESSION '98 — nuit 1 : couloir, appartement 402, tampon SAISI, Henri, dictaphone, faille et bilan.
 import * as THREE from 'three';
-import { createPost, settings, ps1Material } from './ps1.js';
+import { createPost, settings, ps1Material, shared } from './ps1.js';
+import { buildCabin, buildExterior } from './cinema.js';
+import { createFlow } from './flow.js';
+import { readMeta, writeMeta } from './meta.js';
 import { buildTextures } from './textures.js';
 import { buildAptTextures } from './aptTextures.js';
 import { buildCorridor } from './corridor.js';
@@ -33,9 +36,11 @@ const corridor = buildCorridor(scene, T);
 const apt = buildApartment(scene, T, A);
 const henri = STAGE >= 5 ? buildHenri(apt, scene) : null;
 const papers = STAGE >= 5 ? buildPapers(apt, scene) : null;
+const cabin = buildCabin(scene, T);
+const exterior = buildExterior();
 const world = {
-  colliders: [...corridor.colliders, ...apt.colliders],
-  update(dt) { corridor.update(dt); apt.update(dt); if (henri) henri.update(dt); },
+  colliders: [...corridor.colliders, ...apt.colliders, ...cabin.colliders],
+  update(dt) { corridor.update(dt); apt.update(dt); cabin.update(dt); if (henri) henri.update(dt); },
 };
 const player = createPlayer(camera, world);
 const post = createPost(renderer, RES_W, RES_H);
@@ -78,21 +83,24 @@ function drawQuota() {
   [...bar.children].forEach((el, i) => el.classList.toggle('f', i < filled));
 }
 
-// ---------- Démarrage (le premier geste débloque le son, obligatoire sur iPad) ----------
-let audio = null, started = false;
-const title = $('title');
+// ---------- Démarrage : l'allumage du terminal débloque le son (obligatoire sur iPad) ----------
+let audio = null, started = false, view = 'world', cabinDoorsClosed = false;
+function makeAudio() {
+  if (audio) return;
+  try {
+    audio = createAudio(); audio.resume();
+    player.onStep((foot) => audio.step(foot));
+    corridor.onFlicker((z) => started && audio.crackle(Math.hypot(z - player.position.y, player.position.x)));
+  } catch (e) { console.warn('Audio indisponible', e); }
+}
+// Début du jeu : dans la cabine, portes ouvertes sur le couloir
 function start() {
-  if (started) return; started = true;
-  title.classList.add('hidden');
+  if (started) return; started = true; view = 'world';
+  player.position.set(0, -0.62); player.setYaw(Math.PI);
   hud.classList.toggle('hidden', !showFps);
   reticle.classList.remove('hidden');
   if (STAGE >= 4) { quotaBox.style.display = 'block'; drawQuota(); }
   if (dicta) dictaBtn.style.display = 'block';
-  try {
-    audio = createAudio(); audio.resume();
-    player.onStep((foot) => audio.step(foot));
-    corridor.onFlicker((z) => audio.crackle(Math.hypot(z - player.position.y, player.position.x)));
-  } catch (e) { console.warn('Audio indisponible', e); }
 }
 
 // ---------- Dialogue ----------
@@ -103,12 +111,18 @@ const dlg = createDialogue(ui, {
 });
 dlg.onSpeak((on) => henri && henri.talk(on));
 let report = null;
+const flow = createFlow({
+  camera, corridor, cabin, exterior, dlg, post,
+  getAudio: () => audio, makeAudio,
+  view: (v) => { view = v; },
+  startPlay: () => start(),
+});
 
 // ---------- Entrées ----------
 let showFps = true, scan = settings.scanlines;
 addEventListener('keydown', (e) => {
   if (e.code === 'Tab') e.preventDefault();
-  if (!started) { start(); return; }
+  if (!started) { if (!e.repeat) flow.key(e.code); e.preventDefault(); return; }
   if (report) { report.key(e.code); return; }
   if (dlg.open) { if (!e.repeat) dlg.key(e.code); e.preventDefault(); return; }
   if (e.code === 'KeyP') { showFps = !showFps; hud.classList.toggle('hidden', !showFps); }
@@ -117,7 +131,7 @@ addEventListener('keydown', (e) => {
   if ((e.code === 'Space' || e.code === 'Enter' || e.code === 'NumpadEnter') && !e.repeat) { e.preventDefault(); act(); }
 });
 addEventListener('pointerdown', (e) => {
-  if (!started) { start(); return; }
+  if (!started) { flow.tap(e.target); return; }
   if (report) { report.tap(); return; }
   if (dlg.open) { dlg.tap(e.target); return; }
   e.preventDefault(); act(); // clic souris / trackpad ou toucher de l'écran
@@ -152,7 +166,7 @@ function aimList() {
   // tampon : les objets ; dictaphone : Henri et les papiers (les objets ne sont plus visés)
   if (!dictaOn()) list.push(...apt.items.filter((i) => !i.gone).map((i) => i.hitbox));
   if (!corridor.door402.isOpen()) list.push(corridor.door402.hit);
-  if (STAGE >= 6) list.push(corridor.elevHit);
+  if (STAGE >= 6 && player.position.y > 0.9) list.push(corridor.elevHit); // pas depuis l'intérieur de la cabine
   if (henri) list.push(henri.hit);
   if (papers) list.push(papers.hit);
   return list;
@@ -415,8 +429,17 @@ function loop(now) {
     player.setPitch(pitch);
     player.update(frozen ? 0 : dt);
     if (!frozen) updateAim(list);
-  } else { camera.position.set(0, 1.56, 1.3); camera.rotation.set(0, Math.PI, 0); }
+    // une fois sorti, les portes de la cabine se referment derrière soi
+    if (!cabinDoorsClosed && player.position.y > 1.0) {
+      cabinDoorsClosed = true; corridor.elevDoor.off = false;
+      const t0 = performance.now();
+      const close = () => { const k = Math.min(1, (performance.now() - t0) / 1100); cabin.open = 1 - k; if (k < 1) requestAnimationFrame(close); };
+      close(); if (audio) audio.doors();
+    }
+  } else if (flow.phase === 'title' || flow.phase === 'boot' || flow.phase === 'power') flow.titleCamera(camera, elapsed);
+  else if (view === 'cabin') { camera.position.set(0.12, 1.56, -1.18); camera.rotation.set(0.05, Math.PI + 0.12, 0, 'YXZ'); cabin.jolt(camera); }
   world.update(dt);
+  if (view === 'exterior') exterior.update(rdt);
   updateEffects(dt);
   dlg.update(rdt);
   document.body.classList.toggle('talking', dlg.open);
@@ -447,7 +470,12 @@ function loop(now) {
     audio.setHiss(dictaOn() ? 1 : 0);
   }
 
-  post.render(scene, camera, elapsed, vm && started && !night.ended ? vm : null);
+  if (view === 'exterior') {
+    const f = shared.uFog.value.clone(); shared.uFog.value.set(30, 110); shared.uFogColor.value.setHex(0x0a120e);
+    post.render(exterior.scene, exterior.camera, elapsed, null);
+    shared.uFog.value.copy(f); shared.uFogColor.value.setHex(0x0b0d0c);
+  } else if (view === 'black') { renderer.setClearColor(0x000000); renderer.clear(); renderer.setClearColor(0x0b0d0c); }
+  else post.render(scene, camera, elapsed, vm && started && !night.ended ? vm : null);
 
   frames++; fpsT += rdt;
   if (fpsT >= 0.5) { hud.textContent = Math.round(frames / fpsT) + ' fps'; frames = 0; fpsT = 0; }
@@ -456,4 +484,4 @@ function loop(now) {
 requestAnimationFrame(loop);
 
 // Accès pour les tests automatiques
-window.__game = { scene, camera, player, corridor, apt, quota, night, act, vm, dicta, dlg, toggleDicta, get target() { return target; }, get report() { return report; } };
+window.__game = { flow, cabin, get view() { return view; }, scene, camera, player, corridor, apt, quota, night, act, vm, dicta, dlg, toggleDicta, get target() { return target; }, get report() { return report; } };

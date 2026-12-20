@@ -20,11 +20,26 @@
   .overlay { position: absolute; inset: 0; display: flex; flex-direction: column;
     align-items: center; justify-content: center; color: #9EB8A2; text-align: center;
     font: 14px/1.6 "Courier New", monospace; letter-spacing: 1px; }
-  #title { background: #0B0D0C; cursor: pointer; z-index: 6; }
-  #title h1 { color: #B8251E; font-size: 44px; margin: 0 0 6px; letter-spacing: 6px;
-    text-shadow: 3px 3px 0 #592E22; }
-  #title .blink { margin-top: 36px; animation: blink 1.2s steps(2) infinite; color: #D1C284; }
-  #title .help { margin-top: 28px; color: #4E4D47; font-size: 12px; }
+  #power { background: #000; cursor: pointer; z-index: 9; color: #3A5A3A; }
+  #power .blink { animation: blink 1.2s steps(2) infinite; }
+  #boot, #card { background: #000; z-index: 9; align-items: flex-start; justify-content: flex-start; }
+  #boot pre { margin: 6vh 6vw; color: #7CC878; font: bold 18px/1.5 "Courier New", monospace; text-shadow: 0 0 6px rgba(80,200,90,.35); }
+  #card { align-items: center; justify-content: center; }
+  #card pre { color: #E6E2D8; font: bold 20px/1.8 "Courier New", monospace; text-align: center; letter-spacing: 2px; }
+  #bars i { position: absolute; left: 0; right: 0; height: 0; background: #000; transition: height .6s steps(8); }
+  #bars .t { top: 0; } #bars .b { bottom: 0; } #bars.on i { height: 28px; }
+  #tmenu { position: absolute; left: 14px; top: 22px; display: none; }
+  #tmenu .logo { position: relative; color: #E6E2D8; font-family: "Courier New", monospace; font-weight: bold; }
+  #tmenu .logo .w { font-size: 17px; letter-spacing: 1.5px; }
+  #tmenu .logo .w b { display: inline-block; font-weight: bold; }
+  #tmenu .logo .y { display: inline-block; margin-left: 4px; font-size: 15px; color: #B8251E; border: 1.5px solid #B8251E;
+    padding: 0 3px; transform: rotate(-4deg); position: relative; top: -1px; }
+  #tmenu .items { margin-top: 16px; font-size: 7px; line-height: 11px; color: #9EB8A2; }
+  #tmenu .it { padding-left: 8px; position: relative; pointer-events: auto; cursor: pointer; }
+  #tmenu .it.sel { color: #E6E2D8; }
+  #tmenu .it.sel::before { content: ''; position: absolute; left: 0; top: 2.5px; width: 4px; height: 6px; background: #B8251E; animation: blink .9s steps(2) infinite; }
+  #tmenu .help { margin-top: 10px; font-size: 5px; color: #4E4D47; }
+  #skip { position: absolute; right: 6px; bottom: 32px; font-size: 5px; color: #6B6A65; display: none; }
   @keyframes blink { 50% { opacity: 0; } }
   #hud { position: absolute; bottom: 8px; right: 8px; color: #9EB8A2; font: 12px monospace;
     background: rgba(0,0,0,.55); padding: 3px 6px; pointer-events: none; z-index: 5; }
@@ -94,12 +109,9 @@
 <body>
 <canvas id="game" width="320" height="240"></canvas>
 
-<div id="title" class="overlay">
-  <h1>REPOSSESSION '98</h1>
-  <div>Immeuble Les Cèdres — 4e étage — 02 h 30</div>
-  <div class="blink">[ APPUIE SUR UNE TOUCHE ]</div>
-  <div class="help">↑ ↓ avancer / reculer · ← → tourner · Q D se décaler<br>R F : regarder en haut / en bas · ESPACE / ENTRÉE ou toucher l'écran : agir<br>TAB : dictaphone · 1-4 : choix dans les menus<br>P : compteur d'images · C : lignes CRT</div>
-</div>
+<div id="power" class="overlay"><div class="blink">[ APPUYER POUR ALLUMER LE TERMINAL ]</div></div>
+<div id="boot" class="overlay hidden"><pre></pre></div>
+<div id="card" class="overlay hidden"><pre></pre></div>
 
 <div id="ui">
   <div id="badge"></div>
@@ -109,6 +121,13 @@
   <div id="delta"></div>
   <div id="done">QUOTA ATTEINT — RETOURNEZ AU COULOIR</div>
   <div id="sub"><span></span></div>
+  <div id="bars"><i class="t"></i><i class="b"></i></div>
+  <div id="tmenu">
+    <div class="logo"><span class="w"></span><span class="y">'98</span></div>
+    <div class="items"></div>
+    <div class="help">↑ ↓ choisir · ESPACE valider</div>
+  </div>
+  <div id="skip">ESPACE : passer</div>
   <div id="dictaBtn"><i></i>DICTAPHONE</div>
 </div>
 <div id="hud" class="hidden">-- fps</div>
