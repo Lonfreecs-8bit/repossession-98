@@ -1,15 +1,16 @@
 // Le couloir du 4e étage (bible §2, §3, §4). Axe du couloir = +z (0 → 28 m), x = largeur, y = hauteur.
 import * as THREE from 'three';
-import { ps1Material, shared, MAX_LIGHTS } from './ps1.js';
+import { ps1Material, shared } from './ps1.js';
+import { box } from './collide.js';
 
 export const W = 1.85, H = 2.35, L = 28.0;
 const HW = W / 2;
 
 // Plan subdivisé (les sommets portent l'éclairage, et la subdivision limite la distorsion affine).
-function quad(w, h, segW, segH, map, uRep = 1, vRep = 1, opts) {
-  const g = new THREE.PlaneGeometry(w, h, segW, segH);
+export function quad(w, h, segW, segH, map, uRep = 1, vRep = 1, opts, uOff = 0, vOff = 0) {
+  const g = new THREE.PlaneGeometry(w, h, Math.max(1, segW), Math.max(1, segH));
   const uv = g.attributes.uv;
-  for (let i = 0; i < uv.count; i++) uv.setXY(i, uv.getX(i) * uRep, uv.getY(i) * vRep);
+  for (let i = 0; i < uv.count; i++) uv.setXY(i, uv.getX(i) * uRep + uOff, uv.getY(i) * vRep + vOff);
   return new THREE.Mesh(g, ps1Material(map, opts));
 }
 
@@ -26,8 +27,11 @@ function boxWithFront(w, h, d, front, sideTex) {
   return new THREE.Mesh(new THREE.BoxGeometry(w, h, d), mats);
 }
 
+export const DOOR402 = { z: 9.0, half: 0.45, h: 2.05 };
+
 export function buildCorridor(scene, T) {
-  const colliders = []; // cercles {x, z, r} que le joueur ne peut pas traverser
+  const colliders = []; // boîtes que le joueur ne peut pas traverser
+  const circle = (x, z, r) => colliders.push(box(x - r, x + r, z - r, z + r));
   const segs = Math.round(L / 0.5);
 
   // Sol (subdivisé tous les 0,5 m)
@@ -38,13 +42,46 @@ export function buildCorridor(scene, T) {
   const ceil = quad(W, L, 4, segs, T.ceiling, W / 1.2, L / 1.2);
   ceil.rotation.x = Math.PI / 2; ceil.position.set(0, H, L / 2); scene.add(ceil);
 
-  // Murs : soubassement vert (1,20 m) + crépi jauni au-dessus
-  for (const side of ['L', 'R']) {
-    const low = quad(L, 1.2, segs, 2, T.wallLower, L / 2.4, 1);
-    scene.add(onWall(low, side, L / 2, 0.6, 0));
-    const up = quad(L, H - 1.2, segs, 2, T.wallUpper, L / 2.3, 1);
-    scene.add(onWall(up, side, L / 2, 1.2 + (H - 1.2) / 2, 0));
+  // Murs : soubassement vert (1,20 m) + crépi jauni au-dessus.
+  // Le mur droit (x > 0) est ouvert à la porte 402. Les textures restent continues d'un morceau à l'autre.
+  const d0 = DOOR402.z - DOOR402.half, d1 = DOOR402.z + DOOR402.half;
+  function wallBand(side, z0, z1, y0, y1, tex, period, bandY0, bandH) {
+    const len = z1 - z0, h = y1 - y0;
+    // mur droit : u augmente avec z ; mur gauche : u augmente quand z diminue
+    const uStart = side === 'R' ? z0 / period : (L - z1) / period;
+    const m = quad(len, h, Math.round(len / 0.5), Math.max(1, Math.round(h / 0.6)), tex, len / period, h / bandH, undefined, uStart, (y0 - bandY0) / bandH);
+    scene.add(onWall(m, side, (z0 + z1) / 2, (y0 + y1) / 2, 0));
   }
+  for (const side of ['L', 'R']) {
+    const spans = side === 'L' ? [[0, L]] : [[0, d0], [d1, L]];
+    for (const [z0, z1] of spans) {
+      wallBand(side, z0, z1, 0, 1.2, T.wallLower, 2.4, 0, 1.2);
+      wallBand(side, z0, z1, 1.2, H, T.wallUpper, 2.3, 1.2, H - 1.2);
+    }
+  }
+  wallBand('R', d0, d1, DOOR402.h, H, T.wallUpper, 2.3, 1.2, H - 1.2); // linteau
+  // Tableau de la porte (épaisseur du mur : 15 cm)
+  for (const z of [d0, d1]) {
+    const rev = quad(0.15, DOOR402.h, 1, 3, T.frame, 1, 1, { side: THREE.DoubleSide });
+    rev.rotation.y = 0; rev.position.set(HW + 0.075, DOOR402.h / 2, z); scene.add(rev);
+  }
+  const top = quad(0.15, 0.9, 1, 1, T.frame, 1, 1, { side: THREE.DoubleSide });
+  top.rotation.x = Math.PI / 2; top.position.set(HW + 0.075, DOOR402.h, DOOR402.z); scene.add(top);
+
+  // Bloqueurs de visée invisibles (mur droit, côté appartement)
+  const occluders = [];
+  const occ = (x0, x1, y0, y1, z0, z1) => {
+    const m = new THREE.Mesh(new THREE.BoxGeometry(x1 - x0, y1 - y0, z1 - z0), new THREE.MeshBasicMaterial({ visible: false, side: THREE.DoubleSide }));
+    m.position.set((x0 + x1) / 2, (y0 + y1) / 2, (z0 + z1) / 2); scene.add(m); occluders.push(m);
+  };
+  occ(HW, HW + 0.15, 0, H, 0, d0); occ(HW, HW + 0.15, 0, H, d1, L); occ(HW, HW + 0.15, DOOR402.h, H, d0, d1);
+
+  // Collisions des murs du couloir
+  colliders.push(box(-HW - 0.5, -HW, -1, L + 1));            // mur gauche
+  colliders.push(box(HW, HW + 0.15, -1, d0));                 // mur droit avant la porte (15 cm)
+  colliders.push(box(HW, HW + 0.15, d1, L + 1));              // mur droit après la porte
+  colliders.push(box(-2, 2, -0.5, 0));                        // fond ascenseur
+  colliders.push(box(-2, 2, L, L + 0.5));                     // fond coupe-feu
 
   // Fond côté ascenseur (z = 0)
   const endA = quad(W, H, 4, 4, T.concrete, 2, 2.5); endA.position.set(0, H / 2, 0); scene.add(endA);
@@ -67,9 +104,14 @@ export function buildCorridor(scene, T) {
     { n: 406, side: 'R', z: 23.5, variant: 'avis', leak: null },
   ];
   const leakLights = [];
+  let door402 = null;
   for (const d of doors) {
-    const door = quad(0.9, 2.05, 2, 4, T.door(d.n, d.variant));
-    scene.add(onWall(door, d.side, d.z, 1.025, 0.008));
+    if (d.n === 402) {
+      door402 = buildDoor402(scene, T, d, colliders);
+    } else {
+      const door = quad(0.9, 2.05, 2, 4, T.door(d.n, d.variant));
+      scene.add(onWall(door, d.side, d.z, 1.025, 0.008));
+    }
     // chambranle
     for (const dx of [-0.48, 0.48]) {
       const jamb = quad(0.06, 2.1, 1, 2, T.frame);
@@ -89,14 +131,14 @@ export function buildCorridor(scene, T) {
   // Tableau d'affichage, placard compteur, cendrier
   scene.add(onWall(quad(0.9, 0.45, 2, 1, T.notice), 'R', 4.0, 1.5));
   const meter = boxWithFront(0.6, 1.2, 0.1, T.meter, T.frame);
-  scene.add(onWall(meter, 'L', 18.2, 0.95, 0.05)); colliders.push({ x: -HW + 0.05, z: 18.2, r: 0.35 });
+  scene.add(onWall(meter, 'L', 18.2, 0.95, 0.05)); colliders.push(box(-HW, -HW + 0.12, 17.9, 18.5));
   const ash = boxWithFront(0.24, 0.34, 0.1, T.ashtray, T.ashtray);
   scene.add(onWall(ash, 'R', 2.2, 0.9, 0.05));
 
   // Encombrants (bible §4)
   const trash = new THREE.Mesh(new THREE.IcosahedronGeometry(1, 0), ps1Material(T.trash, { tint: 0x8a8f94 }));
   trash.scale.set(0.27, 0.38, 0.27); trash.position.set(-0.66, 0.3, 14.7); scene.add(trash);
-  colliders.push({ x: -0.66, z: 14.7, r: 0.32 });
+  circle(-0.66, 14.7, 0.3);
   const puddle = quad(0.7, 0.5, 1, 1, T.dirt, 1, 1, { tint: 0x55504a });
   puddle.rotation.x = -Math.PI / 2; puddle.position.set(-0.6, 0.003, 14.75); scene.add(puddle);
 
@@ -106,7 +148,7 @@ export function buildCorridor(scene, T) {
     const leaves = quad(0.6, 0.8, 1, 1, T.plant, 1, 1, { side: THREE.DoubleSide });
     leaves.rotation.y = a + 0.3; leaves.position.set(0.66, 0.68, 11.6); scene.add(leaves);
   }
-  colliders.push({ x: 0.66, z: 11.6, r: 0.28 });
+  circle(0.66, 11.6, 0.2);
 
   for (const dz of [-0.09, 0.09]) { // chaussures alignées devant le 404
     const shoe = new THREE.Mesh(new THREE.BoxGeometry(0.28, 0.08, 0.1), ps1Material(T.shoe));
@@ -115,7 +157,7 @@ export function buildCorridor(scene, T) {
 
   const tv = boxWithFront(0.5, 0.42, 0.45, T.crt, T.frame);
   tv.position.set(-0.6, 0.21, 0.75); tv.rotation.y = 0.85; scene.add(tv);
-  colliders.push({ x: -0.6, z: 0.75, r: 0.36 });
+  circle(-0.6, 0.75, 0.3);
 
   // Néons tous les 6 m (bible §3) : stable, faible jaunâtre, clignotant, mort, stable
   const neonDefs = [
@@ -133,8 +175,10 @@ export function buildCorridor(scene, T) {
     ...neons.map((n) => ({ pos: new THREE.Vector3(0, H - 0.2, n.z), range: 8.5, neon: n })),
     { pos: new THREE.Vector3(0, 2.05, L - 0.4), range: 3.2, color: new THREE.Color(0xc4221b).multiplyScalar(0.45) },
     ...leakLights.map((l) => ({ pos: new THREE.Vector3(l.x, 0.05, l.z), range: 1.5, color: new THREE.Color(0xe0a95c).multiplyScalar(0.35) })),
-  ].slice(0, MAX_LIGHTS);
-  lights.forEach((l, i) => { shared.uLightPos.value[i].copy(l.pos); shared.uLightRange.value[i] = l.range; });
+  ].slice(0, 8);
+  lights.forEach((l, i) => {
+    shared.uLightPos.value[i].copy(l.pos); shared.uLightRange.value[i] = l.range; shared.uLightZone.value[i] = 0;
+  });
 
   const STABLE = new THREE.Color(0xb5c9b8), WEAK = new THREE.Color(0xc9b88b);
   let flickerEvent = null; // rappel pour le son de grésillement
@@ -165,8 +209,36 @@ export function buildCorridor(scene, T) {
   }
 
   return {
-    colliders, update, neons,
+    colliders, neons, door402, occluders,
+    update(dt) { update(dt); door402.update(dt); },
     onFlicker(fn) { flickerEvent = fn; },
-    bounds: { minX: -HW + 0.28, maxX: HW - 0.28, minZ: 0.45, maxZ: L - 0.45 },
+  };
+}
+
+// Porte 402 : charnière côté z = 8,55, s'ouvre vers l'appartement (95°, 1,1 s, grincement).
+function buildDoor402(scene, T, d, colliders) {
+  const hingeZ = d.z - DOOR402.half;
+  const pivot = new THREE.Group();
+  pivot.position.set(HW - 0.01, 0, hingeZ);
+  pivot.rotation.y = -Math.PI / 2;
+  const panel = quad(0.9, 2.05, 2, 4, T.door(402, null), 1, 1, { side: THREE.DoubleSide });
+  panel.position.set(0.45, 1.025, 0);
+  pivot.add(panel); scene.add(pivot);
+  const blocker = box(HW - 0.05, HW + 0.15, d.z - DOOR402.half, d.z + DOOR402.half);
+  colliders.push(blocker);
+  // zone de visée (raycast) : boîte invisible un peu plus grande que la porte
+  const hit = new THREE.Mesh(new THREE.BoxGeometry(0.12, 2.05, 0.95), new THREE.MeshBasicMaterial({ visible: false }));
+  hit.position.set(HW - 0.03, 1.025, d.z); scene.add(hit); hit.userData.door = true;
+  let t = -1; // -1 = fermée
+  return {
+    hit, panel, isOpen: () => t >= 0,
+    label: 'Porte 402', hint: '[ESPACE] OUVRIR',
+    open() { if (t >= 0) return false; t = 0; blocker.off = true; hit.removeFromParent(); return true; },
+    update(dt) {
+      if (t < 0 || t >= 1) return;
+      t = Math.min(1, t + dt / 1.1);
+      const e = 1 - Math.pow(1 - t, 3);
+      pivot.rotation.y = -Math.PI / 2 + e * (95 * Math.PI / 180);
+    },
   };
 }

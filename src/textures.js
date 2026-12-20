@@ -3,16 +3,16 @@
 import * as THREE from 'three';
 
 let seed = 1998;
-const rnd = () => ((seed = (seed * 16807) % 2147483647) / 2147483647);
-const pick = (a) => a[Math.floor(rnd() * a.length)];
+export const rnd = () => ((seed = (seed * 16807) % 2147483647) / 2147483647);
+export const pick = (a) => a[Math.floor(rnd() * a.length)];
 
-function canvas(w, h) {
+export function canvas(w, h) {
   const c = document.createElement('canvas'); c.width = w; c.height = h;
   const g = c.getContext('2d'); g.imageSmoothingEnabled = false;
   return [c, g];
 }
 
-function toTexture(c, repeat = true) {
+export function toTexture(c, repeat = true) {
   const t = new THREE.CanvasTexture(c);
   t.magFilter = THREE.NearestFilter; t.minFilter = THREE.NearestFilter;
   t.generateMipmaps = false; t.colorSpace = THREE.NoColorSpace;
@@ -21,7 +21,7 @@ function toTexture(c, repeat = true) {
 }
 
 // Bruit "photographique" : variations de teinte pixel par pixel.
-function grime(g, w, h, amount, alpha = 0.18) {
+export function grime(g, w, h, amount, alpha = 0.18) {
   for (let i = 0; i < w * h * amount; i++) {
     const v = Math.floor(rnd() * 60);
     g.fillStyle = `rgba(${v},${v},${v - 5},${alpha * rnd()})`;
@@ -29,7 +29,7 @@ function grime(g, w, h, amount, alpha = 0.18) {
   }
 }
 
-function blot(g, x, y, r, color, alpha) {
+export function blot(g, x, y, r, color, alpha) {
   for (let i = 0; i < r * r * 2; i++) {
     const a = rnd() * Math.PI * 2, d = Math.sqrt(rnd()) * r;
     g.fillStyle = color; g.globalAlpha = alpha * (1 - d / r);
@@ -212,7 +212,7 @@ function meter() {
   return toTexture(c, false);
 }
 
-function plain(hex, w = 16, h = 16, noise = 0.4) {
+export function plain(hex, w = 16, h = 16, noise = 0.4) {
   const [c, g] = canvas(w, h);
   g.fillStyle = hex; g.fillRect(0, 0, w, h); grime(g, w, h, noise, 0.3);
   return toTexture(c);

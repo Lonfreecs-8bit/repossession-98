@@ -2,7 +2,9 @@
 // textures affines sans filtrage, brouillard linéaire, puis passe finale 5 bits + tramage Bayer 4x4.
 import * as THREE from 'three';
 
-export const MAX_LIGHTS = 8;
+export const MAX_LIGHTS = 12;
+// Zones de lumière : 0 = couloir, 1 = appartement 402. Un matériau ne reçoit que les lumières de sa zone
+// (sinon les néons du couloir traverseraient les murs).
 
 // Réglages modérés (choix 2B). Les valeurs de la bible sont notées en commentaire.
 export const settings = {
@@ -17,19 +19,21 @@ export const shared = {
   uSnapGrid: { value: new THREE.Vector2(settings.snapGrid, settings.snapGrid * 0.75) },
   uJitter: { value: settings.jitter },
   uAffine: { value: settings.affine },
-  uAmbient: { value: new THREE.Color(0x2a2c2e) },
   uFogColor: { value: new THREE.Color(0x0b0d0c) },
   uFog: { value: new THREE.Vector2(6.5, 16.0) },
   uLightPos: { value: Array.from({ length: MAX_LIGHTS }, () => new THREE.Vector3(0, -100, 0)) },
   uLightCol: { value: Array.from({ length: MAX_LIGHTS }, () => new THREE.Color(0)) },
   uLightRange: { value: new Float32Array(MAX_LIGHTS).fill(1) },
+  uLightZone: { value: new Float32Array(MAX_LIGHTS).fill(-9) },
 };
+export const CORRIDOR_AMBIENT = 0x2a2c2e;
 
 const worldVS = /* glsl */`
   uniform vec2 uSnapGrid; uniform float uJitter;
   uniform vec3 uAmbient; uniform float uEmissive; uniform vec3 uTint;
   uniform vec3 uLightPos[${MAX_LIGHTS}]; uniform vec3 uLightCol[${MAX_LIGHTS}];
-  uniform float uLightRange[${MAX_LIGHTS}];
+  uniform float uLightRange[${MAX_LIGHTS}]; uniform float uLightZone[${MAX_LIGHTS}]; uniform float uZone;
+  uniform float uAO;
   varying vec2 vUvP; varying vec2 vUvA; varying float vW; varying vec3 vLight; varying float vDist;
   void main() {
     vec4 wp = modelMatrix * vec4(position, 1.0);
@@ -41,12 +45,14 @@ const worldVS = /* glsl */`
       float att = clamp(1.0 - dist / uLightRange[i], 0.0, 1.0);
       att = att * sqrt(att);
       float lam = max(dot(n, d / max(dist, 0.001)), 0.0) * 0.75 + 0.25;
-      L += uLightCol[i] * att * lam;
+      float inZone = step(abs(uLightZone[i] - uZone), 0.5);
+      L += uLightCol[i] * att * lam * inZone;
     }
     // Ombres "cuites" : coins sombres près du sol, des murs et du plafond.
     float ao = mix(0.55, 1.0, smoothstep(0.0, 0.45, wp.y));
     ao *= mix(0.7, 1.0, smoothstep(2.35, 1.95, wp.y));
     ao *= 1.0 - 0.25 * smoothstep(0.55, 0.92, abs(wp.x));
+    ao = mix(1.0, ao, uAO);
     vLight = mix(L * ao, vec3(1.0), uEmissive) * uTint;
 
     vec4 vp = viewMatrix * wp;
@@ -64,20 +70,24 @@ const worldVS = /* glsl */`
 
 const worldFS = /* glsl */`
   uniform sampler2D map; uniform float uAffine; uniform vec3 uFogColor; uniform vec2 uFog;
-  uniform float uAdditive;
+  uniform float uAdditive; uniform float uDissolve; uniform vec3 uFlash; uniform float uFlashOn;
   varying vec2 vUvP; varying vec2 vUvA; varying float vW; varying vec3 vLight; varying float vDist;
+  float bayer2(vec2 a) { a = floor(a); return fract(dot(a, vec2(0.5, a.y * 0.75))); }
+  float bayer4(vec2 a) { return bayer2(0.5 * a) * 0.25 + bayer2(a); }
   void main() {
+    if (uDissolve > 0.0 && bayer4(gl_FragCoord.xy) < uDissolve) discard; // dissolution tramée
     vec2 uv = mix(vUvP, vUvA / vW, uAffine);
     vec4 t = texture2D(map, uv);
     if (uAdditive < 0.5 && t.a < 0.5) discard;
     vec3 c = t.rgb * vLight;
+    if (uFlashOn > 0.5) c = uFlash;                // clignotement 1 bit de l'effacement
     float f = clamp((vDist - uFog.x) / (uFog.y - uFog.x), 0.0, 1.0);
     c = mix(c, uAdditive > 0.5 ? vec3(0.0) : uFogColor, f);
     gl_FragColor = vec4(c, 1.0);
   }
 `;
 
-// Crée un matériau PS1. opts : { emissive, tint, additive, side }
+// Crée un matériau PS1. opts : { emissive, tint, additive, side, zone, ambient, ao }
 export function ps1Material(map, opts = {}) {
   const m = new THREE.ShaderMaterial({
     uniforms: {
@@ -86,6 +96,12 @@ export function ps1Material(map, opts = {}) {
       uEmissive: { value: opts.emissive ?? 0 },
       uTint: { value: new THREE.Color(opts.tint ?? 0xffffff) },
       uAdditive: { value: opts.additive ? 1 : 0 },
+      uZone: { value: opts.zone ?? 0 },
+      uAmbient: { value: new THREE.Color(opts.ambient ?? CORRIDOR_AMBIENT) },
+      uAO: { value: opts.ao ?? 1 },
+      uDissolve: { value: 0 },
+      uFlash: { value: new THREE.Color(0xffffff) },
+      uFlashOn: { value: 0 },
     },
     vertexShader: worldVS,
     fragmentShader: worldFS,
@@ -132,10 +148,16 @@ export function createPost(renderer, width, height) {
   scene.add(new THREE.Mesh(new THREE.PlaneGeometry(2, 2), mat));
   const cam = new THREE.Camera();
   return {
-    render(worldScene, worldCam, time) {
+    // overlay : { scene, camera } rendu par-dessus (main + tampon), profondeur effacée.
+    render(worldScene, worldCam, time, overlay) {
       mat.uniforms.uTime.value = time % 100;
       renderer.setRenderTarget(target);
       renderer.render(worldScene, worldCam);
+      if (overlay) {
+        renderer.autoClear = false; renderer.clearDepth();
+        renderer.render(overlay.scene, overlay.camera);
+        renderer.autoClear = true;
+      }
       renderer.setRenderTarget(null);
       renderer.render(scene, cam);
     },

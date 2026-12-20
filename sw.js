@@ -7,7 +7,8 @@ const FILES = [
   './icons/icon-192.png', './icons/icon-512.png',
   './vendor/three.module.min.js',
   './src/main.js', './src/ps1.js', './src/textures.js', './src/corridor.js',
-  './src/player.js', './src/audio.js',
+  './src/player.js', './src/audio.js', './src/collide.js', './src/config.js',
+  './src/apartment.js', './src/aptTextures.js', './src/viewmodel.js',
 ];
 
 self.addEventListener('install', (e) => {

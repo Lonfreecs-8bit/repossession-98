@@ -55,5 +55,67 @@ export function createAudio() {
 
   function setHum(level) { humG.gain.setTargetAtTime(level * 0.03, ctx.currentTime, 0.1); }
 
-  return { ctx, step, crackle, setHum, resume: () => ctx.resume() };
+  // Frigo qui ronronne (50 Hz) et neige de la télé : volume selon la distance
+  const fridge = ctx.createOscillator(); fridge.type = 'triangle'; fridge.frequency.value = 50;
+  const fridgeG = ctx.createGain(); fridgeG.gain.value = 0;
+  fridge.connect(fridgeG).connect(master); fridge.start();
+  const tv = ctx.createBufferSource(); tv.buffer = white; tv.loop = true;
+  const tvF = ctx.createBiquadFilter(); tvF.type = 'bandpass'; tvF.frequency.value = 3200; tvF.Q.value = 0.7;
+  const tvG = ctx.createGain(); tvG.gain.value = 0;
+  tv.connect(tvF).connect(tvG).connect(master); tv.start();
+  function setFridge(l) { fridgeG.gain.setTargetAtTime(l * 0.05, ctx.currentTime, 0.2); }
+  function setTv(l) { tvG.gain.setTargetAtTime(l * 0.035, ctx.currentTime, 0.1); }
+
+  const pitch = () => 0.95 + Math.random() * 0.11; // bible : [0.95, 1.06]
+
+  function noiseBurst(t, dur, type, freq, q, vol, sweepTo) {
+    const src = ctx.createBufferSource(); src.buffer = white;
+    const f = ctx.createBiquadFilter(); f.type = type; f.frequency.setValueAtTime(freq, t); f.Q.value = q;
+    if (sweepTo) f.frequency.exponentialRampToValueAtTime(sweepTo, t + dur);
+    const g = ctx.createGain(); g.gain.setValueAtTime(vol, t); g.gain.exponentialRampToValueAtTime(0.001, t + dur);
+    src.connect(f).connect(g).connect(master); src.start(t, Math.random() * 0.3); src.stop(t + dur + 0.02);
+  }
+  function tone(t, f0, f1, dur, vol, type = 'sine') {
+    const o = ctx.createOscillator(); o.type = type; o.frequency.setValueAtTime(f0, t);
+    if (f1 !== f0) o.frequency.exponentialRampToValueAtTime(f1, t + dur);
+    const g = ctx.createGain(); g.gain.setValueAtTime(vol, t); g.gain.exponentialRampToValueAtTime(0.001, t + dur);
+    o.connect(g).connect(master); o.start(t); o.stop(t + dur + 0.02);
+  }
+
+  // Grincement de porte (1,1 s)
+  function creak() {
+    const t = ctx.currentTime;
+    const o = ctx.createOscillator(); o.type = 'sawtooth';
+    o.frequency.setValueAtTime(140, t);
+    for (let k = 1; k <= 10; k++) o.frequency.linearRampToValueAtTime(120 + Math.random() * 120, t + k * 0.1);
+    const f = ctx.createBiquadFilter(); f.type = 'bandpass'; f.frequency.value = 900; f.Q.value = 6;
+    const g = ctx.createGain(); g.gain.setValueAtTime(0, t); g.gain.linearRampToValueAtTime(0.22, t + 0.15);
+    g.gain.linearRampToValueAtTime(0.12, t + 0.8); g.gain.linearRampToValueAtTime(0, t + 1.1);
+    o.connect(f).connect(g).connect(master); o.start(t); o.stop(t + 1.15);
+    noiseBurst(t + 1.0, 0.08, 'lowpass', 300, 1, 0.3); // la porte bute
+  }
+
+  // Micro-clic de visée
+  function aim() { noiseBurst(ctx.currentTime, 0.015, 'highpass', 4000, 1, 0.06); }
+
+  // Coup de tampon à vide
+  function thudEmpty() { const p = pitch(), t = ctx.currentTime; tone(t, 120 * p, 55 * p, 0.05, 0.25); }
+
+  // Saisie : coup sourd de tampon (40 ms) + fax déchiré avec bip 1200 Hz (180 ms) + cliquetis du compteur (+60 ms)
+  function seize() {
+    const p = pitch(), t = ctx.currentTime;
+    tone(t, 110 * p, 42 * p, 0.04, 0.6); noiseBurst(t, 0.04, 'lowpass', 400 * p, 1, 0.5);
+    noiseBurst(t + 0.01, 0.18, 'bandpass', 5200 * p, 1.8, 0.45, 1400 * p);
+    for (let k = 0; k < 5; k++) noiseBurst(t + 0.02 + k * 0.03, 0.02, 'highpass', 3000, 1, 0.25);
+    tone(t + 0.02, 1200 * p, 1200 * p, 0.09, 0.08, 'square');
+    for (let k = 0; k < 4; k++) noiseBurst(t + 0.06 + k * 0.035, 0.012, 'bandpass', 2200, 4, 0.35);
+  }
+  // Quota atteint : double coup de tampon + petite sonnerie administrative
+  function validated() {
+    const t = ctx.currentTime;
+    tone(t, 110, 42, 0.05, 0.6); tone(t + 0.14, 110, 42, 0.05, 0.6);
+    tone(t + 0.3, 880, 880, 0.25, 0.08, 'square'); tone(t + 0.42, 1320, 1320, 0.35, 0.07, 'square');
+  }
+
+  return { ctx, step, crackle, setHum, setFridge, setTv, creak, aim, thudEmpty, seize, validated, resume: () => ctx.resume() };
 }

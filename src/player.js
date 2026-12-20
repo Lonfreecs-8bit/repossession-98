@@ -2,10 +2,12 @@
 // Q / D se décaler (touches physiques, donc aussi A / D sur un clavier QWERTY), Z / S = ↑ ↓.
 // Marche lente et lourde, balancement asymétrique (bible §5).
 import * as THREE from 'three';
+import { resolve } from './collide.js';
 
 const WALK = 2.4;          // m/s (bible)
 const TURN = 1.9;          // rad/s
-const EYE = 1.62;
+const EYE = 1.56;          // bible étape 3
+const RADIUS = 0.28;       // bible étape 3
 const STEP = 0.82;         // longueur d'un pas (m)
 
 export function createPlayer(camera, world) {
@@ -21,19 +23,11 @@ export function createPlayer(camera, world) {
   const pos = new THREE.Vector2(0, 1.3); // (x, z)
   let yaw = Math.PI;                      // regarde vers le fond du couloir (+z)
   let turnVel = 0, speed = 0, stepPhase = 0, lastStep = 0;
-  let onStep = null;
+  let onStep = null, pitch = 0;
   const dir = new THREE.Vector2();
+  const state = { bobX: 0, bobY: 0, speed: 0, turn: 0 };
 
-  function collide() {
-    const b = world.bounds;
-    pos.x = Math.min(b.maxX, Math.max(b.minX, pos.x));
-    pos.y = Math.min(b.maxZ, Math.max(b.minZ, pos.y));
-    for (const c of world.colliders) {
-      const dx = pos.x - c.x, dz = pos.y - c.z, d = Math.hypot(dx, dz), min = c.r + 0.22;
-      if (d < min && d > 1e-4) { pos.x = c.x + (dx / d) * min; pos.y = c.z + (dz / d) * min; }
-    }
-    pos.x = Math.min(b.maxX, Math.max(b.minX, pos.x));
-  }
+  function collide() { resolve(pos, RADIUS, world.colliders); }
 
   function update(dt) {
     // Rotation avec un peu d'inertie (sensation de poids)
@@ -69,13 +63,18 @@ export function createPlayer(camera, world) {
       if (onStep) onStep(lastStep % 2);
     }
 
+    state.bobX = bobX; state.bobY = bobY; state.speed = k; state.turn = turnVel;
     camera.position.set(pos.x + Math.cos(yaw) * bobX, EYE + bobY, pos.y - Math.sin(yaw) * bobX);
-    camera.rotation.set(0, yaw, -turnVel * 0.012 + sw * 0.006 * k, 'YXZ');
+    camera.rotation.set(pitch, yaw, -turnVel * 0.012 + sw * 0.006 * k, 'YXZ');
   }
 
   return {
     update,
     onStep(fn) { onStep = fn; },
     get position() { return pos; },
+    setYaw(v) { yaw = v; turnVel = 0; },
+    setPitch(v) { pitch = v; },
+    get yaw() { return yaw; },
+    state,
   };
 }

@@ -10,6 +10,7 @@
 <meta name="theme-color" content="#0B0D0C">
 <link rel="manifest" href="manifest.webmanifest">
 <link rel="apple-touch-icon" href="icons/icon-192.png">
+<link rel="icon" href="icons/icon-192.png">
 <title>REPOSSESSION '98</title>
 <style>
   html, body { margin: 0; height: 100%; background: #000; overflow: hidden;
@@ -19,15 +20,35 @@
   .overlay { position: absolute; inset: 0; display: flex; flex-direction: column;
     align-items: center; justify-content: center; color: #9EB8A2; text-align: center;
     font: 14px/1.6 "Courier New", monospace; letter-spacing: 1px; }
-  #title { background: #0B0D0C; cursor: pointer; }
+  #title { background: #0B0D0C; cursor: pointer; z-index: 6; }
   #title h1 { color: #B8251E; font-size: 44px; margin: 0 0 6px; letter-spacing: 6px;
     text-shadow: 3px 3px 0 #592E22; }
   #title .blink { margin-top: 36px; animation: blink 1.2s steps(2) infinite; color: #D1C284; }
   #title .help { margin-top: 28px; color: #4E4D47; font-size: 12px; }
   @keyframes blink { 50% { opacity: 0; } }
-  #hud { position: absolute; top: 8px; left: 8px; color: #9EB8A2; font: 12px monospace;
-    background: rgba(0,0,0,.55); padding: 3px 6px; pointer-events: none; }
-  #version { position: absolute; bottom: 6px; right: 8px; color: #4E4D47; font: 11px monospace; pointer-events: none; }
+  #hud { position: absolute; bottom: 8px; left: 8px; color: #9EB8A2; font: 12px monospace;
+    background: rgba(0,0,0,.55); padding: 3px 6px; pointer-events: none; z-index: 5; }
+  /* Calque d'interface en pixels internes (320x240), agrandi comme l'image */
+  #ui { position: absolute; width: 320px; height: 240px; transform-origin: 0 0; pointer-events: none;
+    font-family: "Courier New", monospace; font-weight: bold; -webkit-font-smoothing: none; }
+  #badge { position: absolute; left: 4px; top: 3px; font-size: 5px; color: #9EB8A2; opacity: .75; letter-spacing: .3px; }
+  #reticle { position: absolute; left: 159px; top: 119px; width: 2px; height: 2px; background: #E6E2D8; opacity: .45;
+    box-sizing: border-box; transition: all 60ms steps(2); }
+  #reticle.on { left: 157px; top: 117px; width: 6px; height: 6px; background: transparent; border: 1px solid #E0A95C; opacity: 1; }
+  #label { position: absolute; left: 0; right: 0; top: 144px; text-align: center; display: none; }
+  #label span { display: inline-block; background: rgba(0,0,0,.75); color: #E6E2D8; font-size: 6.5px; line-height: 8px;
+    padding: 2px 4px; white-space: pre; border: .5px solid #4E4D47; }
+  #label .hint { color: #E0A95C; }
+  #quota { position: absolute; right: 6px; top: 6px; background: rgba(0,0,0,.75); border: 1px solid #6B6A65;
+    padding: 3px 4px; color: #E6E2D8; font-size: 6.5px; text-align: right; display: none; min-width: 92px; }
+  #quota .bar { display: flex; gap: 1px; margin-top: 3px; justify-content: flex-end; }
+  #quota .bar i { width: 8px; height: 4px; background: #2A2C2A; display: block; }
+  #quota .bar i.f { background: #8AB872; } #quota.done .bar i { background: #C8E874; }
+  #delta { position: absolute; right: 6px; top: 30px; color: #E0A95C; font-size: 7px; opacity: 0; }
+  #delta.show { animation: rise 650ms steps(10) forwards; }
+  @keyframes rise { 0% { opacity: 1; transform: translateY(0); } 70% { opacity: 1; } 100% { opacity: 0; transform: translateY(-8px); } }
+  #done { position: absolute; left: 0; right: 0; top: 40px; text-align: center; color: #C8E874; font-size: 7px; display: none;
+    text-shadow: 1px 1px 0 #000; animation: blink 1.6s steps(2) infinite; }
   #portrait { display: none; background: #0B0D0C; z-index: 10; }
   @media (orientation: portrait) { #portrait { display: flex; } }
   .hidden { display: none !important; }
@@ -40,16 +61,23 @@
   <h1>REPOSSESSION '98</h1>
   <div>Immeuble Les Cèdres — 4e étage — 02 h 30</div>
   <div class="blink">[ APPUIE SUR UNE TOUCHE ]</div>
-  <div class="help">↑ ↓ avancer / reculer · ← → tourner · Q D se décaler<br>P : compteur d'images · C : lignes CRT</div>
+  <div class="help">↑ ↓ avancer / reculer · ← → tourner · Q D se décaler<br>R F : regarder en haut / en bas · ESPACE / ENTRÉE ou toucher l'écran : agir<br>P : compteur d'images · C : lignes CRT</div>
 </div>
 
+<div id="ui">
+  <div id="badge"></div>
+  <div id="reticle" class="hidden"></div>
+  <div id="label"><span></span></div>
+  <div id="quota"><div class="txt">QUOTA : 0 € / 600 €</div><div class="bar"></div></div>
+  <div id="delta"></div>
+  <div id="done">QUOTA ATTEINT — RETOURNEZ AU COULOIR</div>
+</div>
 <div id="hud" class="hidden">-- fps</div>
-<div id="version"></div>
 <div id="portrait" class="overlay">Tourne l'iPad à l'horizontale</div>
 
 <script src="version.js"></script>
 <script>
-  document.getElementById('version').textContent = 'v' + self.APP_VERSION;
+  document.getElementById('badge').textContent = "REPOSSESSION '98 // v" + self.APP_VERSION;
   if ('serviceWorker' in navigator) {
     let reloaded = false;
     navigator.serviceWorker.addEventListener('controllerchange', () => {
